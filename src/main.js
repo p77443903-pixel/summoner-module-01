@@ -186,12 +186,36 @@ const combatManager = new CombatManager(
 // Attach single merged BVH CollisionWorld directly to third-person camera!
 const raycastCamera = new RaycastCamera(engine.camera, canvas, collisionWorld.getRayTargets());
 raycastCamera.setCollisionWorld(collisionWorld);
+raycastCamera.setGroundHeightSampler(getGroundY);
 raycastCamera.setTarget(playerPos);
 raycastCamera.transitionToLookAt(
   new THREE.Vector3(spawn.x + 5.6, getGroundY(spawn.x, spawn.z) + 2.55, spawn.z + 4.4),
   new THREE.Vector3(spawn.x + 1.15, getGroundY(spawn.x, spawn.z) + 1.85, spawn.z),
   false
 );
+
+// Unified authoritative lava hazard zones (single source of truth for player burn + AI avoidance!)
+const allLavaZones = [
+  ...(worldTerrain.lavaZones || []),
+  ...(ashenDemon.lavaZones || []),
+  ...(fortress.lavaZones || []),
+];
+function isPointInLava(x, y, z) {
+  for (let i = 0; i < allLavaZones.length; i++) {
+    const lz = allLavaZones[i];
+    if (y > lz.y + (lz.maxAboveY ?? 2.0) || y < lz.y - 3.5) continue;
+    const dx = x - lz.x;
+    const dz = z - lz.z;
+    const cos = Math.cos(-(lz.rotY || 0));
+    const sin = Math.sin(-(lz.rotY || 0));
+    const lx = dx * cos - dz * sin;
+    const lzLocal = dx * sin + dz * cos;
+    if (Math.abs(lx) <= lz.halfW + 0.35 && Math.abs(lzLocal) <= lz.halfD + 0.35) {
+      return lz;
+    }
+  }
+  return null;
+}
 
 // 4. Streamlined Auto-Playing 10s Cinematic 6-Step GOD Temple Ritual (+ Skip)
 let ritualCinematicActive = false;
@@ -257,6 +281,10 @@ const worldHud = new WorldHudPanels(worldState, {
 
 let altarPulse = 0;
 let hazardCooldown = 0;
+let lavaBurnTimer = 0;
+let lavaTickAccum = 0;
+let wasInLava = false;
+const _lavaHopDir = new THREE.Vector3();
 let vaultClaimed = false;
 
 function checkWardStoneHits(origin, range = 9.0) {
@@ -599,6 +627,50 @@ function animate(now) {
     }
   }
 
+  // Single authoritative lava hazard detection + burn DoT timer (zero duplicate ticks!)
+  if (!gameEnded) {
+    const activeLava = isPointInLava(playerPos.x, playerPos.y, playerPos.z);
+    if (activeLava) {
+      lavaBurnTimer = Math.max(lavaBurnTimer, 2.2);
+      if (!wasInLava) {
+        wasInLava = true;
+        // Immediate entry stagger/hop away from lava centerline
+        _lavaHopDir.set(playerPos.x - activeLava.x, 0, playerPos.z - activeLava.z);
+        if (_lavaHopDir.lengthSq() > 1e-4) _lavaHopDir.normalize();
+        else _lavaHopDir.set(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+        physics.triggerHazardHop(5.2, _lavaHopDir);
+        lavaTickAccum = 0.5; // Fire first burn tick right on contact
+        hud.showToast('SCORCHING MAGMA · BURNING!');
+      }
+    } else {
+      wasInLava = false;
+    }
+
+    if (lavaBurnTimer > 0) {
+      lavaBurnTimer = Math.max(0, lavaBurnTimer - dt);
+      lavaTickAccum += dt;
+      if (lavaTickAccum >= 0.5) {
+        lavaTickAccum -= 0.5;
+        const rawBurn = activeLava ? 44 : 20;
+        const burnDmg = animCtrl.isGuarding ? Math.round(rawBurn * 0.45) : rawBurn;
+        const lethal = hud.applyHazardDamage(burnDmg, true);
+        quarksVfx.spawnLavaSparks(playerPos);
+        quarksVfx.spawnFootFire(playerPos);
+        engine.triggerLavaBurnTint?.(activeLava ? 1.0 : 0.55);
+        camShakeTimer = Math.max(camShakeTimer, activeLava ? 0.1 : 0.04);
+        if (lethal) {
+          gameEnded = true;
+          for (const m of worldState.getLivingMercs()) {
+            if (Math.random() < BALANCE_CONFIG.economy.permanentDeathRiskFactor) m.status = 'FALLEN_LOST';
+          }
+          bossUi.showDefeatScreen(worldState);
+        }
+      }
+    } else {
+      lavaTickAccum = 0;
+    }
+  }
+
   hazardCooldown = Math.max(0, hazardCooldown - dt);
   if (hazardCooldown <= 0 && !gameEnded) {
     for (let i = 0; i < sacredLands.traps.length; i++) {
@@ -619,9 +691,10 @@ function animate(now) {
     }
     for (let i = 0; i < fortress.traps.length; i++) {
       const ft = fortress.traps[i];
+      if (ft.type === 'magma') continue; // Magma handled exclusively by lavaZones above
       if (playerPos.distanceTo(ft.pos) < ft.radius) {
         hud.applyHazardDamage(animCtrl.isGuarding ? 15 : 48);
-        hud.showToast(ft.type === 'magma' ? 'MAGMA TRENCH!' : 'SOUL-SNARE RUNE!');
+        hud.showToast('SOUL-SNARE RUNE!');
         hazardCooldown = 1.0;
       }
     }
@@ -672,7 +745,7 @@ function animate(now) {
   engine.updateBiomeTransition(dt);
 
   raycastCamera.setTarget(playerPos);
-  raycastCamera.update(dt);
+  raycastCamera.update(dt, { isAirborne: physRes.isAirborne });
   if (camShakeTimer > 0) {
     camShakeTimer = Math.max(0, camShakeTimer - dt);
     const amp = camShakeTimer * 1.1;

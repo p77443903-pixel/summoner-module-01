@@ -28,6 +28,7 @@ export class DemonFortressInterior {
     this.dynamicColliders = [];
     this.onDynamicColliderRemoved = null;
     this.traps = [];
+    this.lavaZones = [];
     this.destructiblePillars = [];
     this.secretWalls = [];
     this.interactables = [];
@@ -64,9 +65,10 @@ export class DemonFortressInterior {
       return true;
     });
 
-    // Offset interactables, traps, and secretWall world positions
+    // Offset interactables, traps, lavaZones, and secretWall world positions
     this.interactables.forEach((it) => { it.pos.x += this.xOffset; });
     this.traps.forEach((tr) => { tr.pos.x += this.xOffset; });
+    this.lavaZones.forEach((lz) => { lz.x += this.xOffset; });
     this.secretWalls.forEach((sw) => { sw.pos.x += this.xOffset; });
   }
 
@@ -171,8 +173,17 @@ export class DemonFortressInterior {
       const lava = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), this.mat.magmaFlow);
       lava.position.set(fx, this.floorY + 0.06, fz);
       this.group.add(lava);
+      this.lavaZones.push({
+        id: `courtyard_magma_${fx}_${fz}`,
+        x: fx,
+        y: this.floorY + 0.06,
+        z: fz,
+        halfW: w * 0.5,
+        halfD: d * 0.5,
+        rotY: 0,
+        maxAboveY: 1.8,
+      });
     }
-    this.traps.push({ pos: new THREE.Vector3(181, this.floorY, 23), radius: 2.2, type: 'magma' });
     this._addGothicBrazier(169, 22, 'crimson', true);
     this._addGothicBrazier(193, 22, 'crimson', false);
     this._addGothicBrazier(169, 4, 'crimson', false);

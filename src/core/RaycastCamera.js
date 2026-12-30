@@ -22,7 +22,6 @@ export class RaycastCamera {
     this.controls = new CameraControls(camera, domElement);
     this.controls.smoothTime = 0.16;
     this.controls.draggingSmoothTime = 0.08;
-    this.controls.dampingFactor = 0.12;
     this.controls.minDistance = cfg.minDistance;
     this.controls.maxDistance = cfg.maxDistance;
     this.controls.minPolarAngle = Math.PI * 0.5 - cfg.maxPitch;
@@ -31,6 +30,11 @@ export class RaycastCamera {
     this.controls.colliderMeshes = colliders;
 
     this.target = new THREE.Vector3(0, 0, 0);
+    this.groundHeightSampler = null;
+    this._desiredDistance = cfg.defaultDistance;
+    this._smoothedDist = cfg.defaultDistance;
+    this._smoothedTargetY = 0;
+    this._targetYInitialized = false;
     this._focusPoint = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._rayDir = new THREE.Vector3();
@@ -48,6 +52,10 @@ export class RaycastCamera {
     this.controls.colliderMeshes = targets;
   }
 
+  setGroundHeightSampler(fn) {
+    this.groundHeightSampler = typeof fn === 'function' ? fn : null;
+  }
+
   setColliders(meshes) {
     this.colliders = meshes;
     this.controls.colliderMeshes = meshes;
@@ -55,6 +63,10 @@ export class RaycastCamera {
 
   setTarget(positionVector) {
     this.target.copy(positionVector);
+    if (!this._targetYInitialized) {
+      this._smoothedTargetY = positionVector.y;
+      this._targetYInitialized = true;
+    }
   }
 
   setAngles(yaw, pitch, distance, enableTransition = false) {
@@ -65,11 +77,15 @@ export class RaycastCamera {
       ? THREE.MathUtils.clamp(distance, cfg.minDistance, cfg.maxDistance)
       : this.controls.distance;
 
+    this._desiredDistance = dist;
+    if (!enableTransition) this._smoothedDist = dist;
     this.controls.rotateTo(yaw, polar, enableTransition);
     this.controls.dollyTo(dist, enableTransition);
   }
 
   transitionToLookAt(pos, target, enableTransition = true) {
+    this._smoothedTargetY = target.y;
+    this._targetYInitialized = true;
     this.controls.setLookAt(
       pos.x, pos.y, pos.z,
       target.x, target.y, target.z,
@@ -77,43 +93,84 @@ export class RaycastCamera {
     );
   }
 
-  update(dt) {
+  update(dt, opts = null) {
     const cfg = BALANCE_CONFIG.camera;
+    const clampedDt = Math.min(Math.max(dt, 0), 0.05);
     const azim = this.controls.azimuthAngle;
+    const isAirborne = !!(opts && opts.isAirborne);
 
-    // Over-the-shoulder BGMI framing (heightOffset 3.45, shoulderOffsetX 0.65)
+    // Anti-bob vertical damping: smooth out stair steps & micro hop jitter
+    if (!this._targetYInitialized) {
+      this._smoothedTargetY = this.target.y;
+      this._targetYInitialized = true;
+    } else {
+      const yDiff = Math.abs(this.target.y - this._smoothedTargetY);
+      // Snap on teleports, damp smoothly on normal stairs/slopes, slower while airborne
+      if (yDiff > 8.0) {
+        this._smoothedTargetY = this.target.y;
+      } else {
+        const yRate = isAirborne ? 4.5 : (yDiff < 0.25 ? 7.0 : 12.0);
+        this._smoothedTargetY += (this.target.y - this._smoothedTargetY) * (1 - Math.exp(-yRate * clampedDt));
+      }
+    }
+
+    // Over-the-shoulder BGMI framing
     this._right.set(Math.cos(azim), 0, -Math.sin(azim));
     this._focusPoint.set(
       this.target.x + this._right.x * cfg.shoulderOffsetX,
-      this.target.y + cfg.heightOffset,
+      this._smoothedTargetY + cfg.heightOffset,
       this.target.z + this._right.z * cfg.shoulderOffsetX
     );
 
     this.controls.moveTo(this._focusPoint.x, this._focusPoint.y, this._focusPoint.z, false);
 
-    // Zero-alloc BVH first-hit raycast wall pull-in (smoothly pulls camera in front of walls!)
+    // Zero-alloc BVH spring-arm raycast wall/pillar pull-in with smooth recovery
     this._wasBlocked = false;
     this._rayDir.subVectors(this.camera.position, this._focusPoint);
-    const dist = this._rayDir.length();
-    if (dist > 0.5) {
-      this._rayDir.normalize();
+    const rawDist = this._rayDir.length();
+    const targetDist = THREE.MathUtils.clamp(this._desiredDistance, cfg.minDistance, cfg.maxDistance);
+    let desiredArm = targetDist;
+
+    if (rawDist > 0.35) {
+      this._rayDir.divideScalar(rawDist);
       let hitDist = -1;
+      const probeDist = targetDist + cfg.collisionMargin;
       if (this.collisionWorld) {
-        hitDist = this.collisionWorld.raycastFirstHitDistance(this._focusPoint, this._rayDir, dist + cfg.collisionMargin);
+        hitDist = this.collisionWorld.raycastFirstHitDistance(this._focusPoint, this._rayDir, probeDist);
       } else if (this.colliders.length > 0) {
         this.raycaster.set(this._focusPoint, this._rayDir);
-        this.raycaster.far = dist + cfg.collisionMargin;
+        this.raycaster.far = probeDist;
         const hits = this.raycaster.intersectObjects(this.colliders, false);
         if (hits.length > 0) hitDist = hits[0].distance;
       }
-      if (hitDist > 0 && hitDist < dist) {
-        const pullDist = Math.max(1.2, hitDist - cfg.collisionMargin);
-        this.controls.dollyTo(pullDist, true);
+      if (hitDist > 0 && hitDist < probeDist) {
+        desiredArm = Math.max(1.4, hitDist - cfg.collisionMargin);
         this._wasBlocked = true;
       }
     }
 
-    this.controls.update(dt);
+    // Pull in rapidly when occluded; recover smoothly once clear
+    const armRate = desiredArm < this._smoothedDist ? 24.0 : 5.5;
+    this._smoothedDist += (desiredArm - this._smoothedDist) * (1 - Math.exp(-armRate * clampedDt));
+    this.controls.dollyTo(this._smoothedDist, false);
+    this.controls.update(clampedDt);
+
+    // Conditional ground-clearance clamp: maintain >= 1.2u above valid ground when grounded
+    // and NOT blindly clamping airborne or multilevel/unverified ground points.
+    if (this.groundHeightSampler && !isAirborne) {
+      const camX = this.camera.position.x;
+      const camZ = this.camera.position.z;
+      const camGround = this.groundHeightSampler(camX, camZ);
+      const minClear = cfg.minGroundClearance ?? 1.2;
+      if (
+        Number.isFinite(camGround) &&
+        Math.abs(camGround - this._smoothedTargetY) < 9.0 &&
+        this.camera.position.y < camGround + minClear
+      ) {
+        this.camera.position.y = camGround + minClear;
+        this.camera.lookAt(this._focusPoint);
+      }
+    }
   }
 
   getForwardXZ(out = new THREE.Vector3()) {
@@ -130,5 +187,11 @@ export class RaycastCamera {
 
   get isOccluded() {
     return this._wasBlocked;
+  }
+
+  get groundClearance() {
+    if (!this.groundHeightSampler) return null;
+    const gy = this.groundHeightSampler(this.camera.position.x, this.camera.position.z);
+    return Number.isFinite(gy) ? this.camera.position.y - gy : null;
   }
 }

@@ -23,14 +23,15 @@ export const BALANCE_CONFIG = {
     fov: 56,
     near: 0.4,
     far: 1500,
-    defaultDistance: 8.2,
+    defaultDistance: 8.6,
     minDistance: 4.0,
     maxDistance: 13.0,
     shoulderOffsetX: 0.65,
-    heightOffset: 3.45,
-    minPitch: 0.12,   // ~7 deg
-    maxPitch: 0.56,   // ~32 deg — never flips top-down!
-    defaultPitch: 0.36, // ~20.6 deg horizon-framing over-the-shoulder
+    heightOffset: 3.65,
+    minGroundClearance: 1.2,
+    minPitch: 0.16,   // ~9 deg — stays clear above ground
+    maxPitch: 0.62,   // ~35.5 deg — clear overview without flipping top-down
+    defaultPitch: 0.38, // ~21.8 deg horizon-framing over-the-shoulder
     defaultYaw: 0.48,
     springStiffness: 11.0,
     collisionMargin: 0.55,

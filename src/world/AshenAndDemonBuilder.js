@@ -22,6 +22,7 @@ export class AshenAndDemonBuilder {
     this.colliders = [];
     this.wardStones = [];
     this.sporeVents = [];
+    this.lavaZones = [];
     this.caches = [];
     this.interactables = [];
 
@@ -186,10 +187,21 @@ export class AshenAndDemonBuilder {
     }
 
     for (const [fx, fz, w, h, ry] of [[312, 28, 38, 5, 0.3], [320, -24, 34, 4.5, -0.45]]) {
+      const fy = getTerrainHeight(fx, fz);
       const fissure = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), this.mat.magmaFlow);
-      fissure.position.set(fx, getTerrainHeight(fx, fz) + 0.45, fz);
+      fissure.position.set(fx, fy + 0.45, fz);
       fissure.rotation.y = ry;
       this.group.add(fissure);
+      this.lavaZones.push({
+        id: `infernal_fissure_${fx}_${fz}`,
+        x: fx,
+        y: fy + 0.45,
+        z: fz,
+        halfW: w * 0.5,
+        halfD: h * 0.5,
+        rotY: ry,
+        maxAboveY: 2.2,
+      });
     }
 
     this._addSupplyCache('infernal_ember', 312, 42, 250, 'Infernal Ember Cache');

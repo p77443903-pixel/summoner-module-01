@@ -257,9 +257,10 @@ export class HudController {
     this._syncBars(true);
   }
 
-  applyHazardDamage(amount) {
-    this.hp = Math.max(80, this.hp - amount);
+  applyHazardDamage(amount, allowLethal = false) {
+    this.hp = Math.max(allowLethal ? 0 : 80, this.hp - amount);
     this._syncBars();
+    return this.hp <= 0;
   }
 
   applyCombatDamage(amount) {

@@ -465,5 +465,17 @@ export class WorldTerrain {
     river.position.set(WORLD_LANDMARKS.chasmCenterX, -14.5, -55);
     river.name = 'DemonChasm_MagmaRiver';
     this.scene.add(river);
+    this.lavaZones = [
+      {
+        id: 'molten_chasm_river',
+        x: WORLD_LANDMARKS.chasmCenterX,
+        y: -14.5,
+        z: -55,
+        halfW: 17,
+        halfD: 170,
+        rotY: 0,
+        maxAboveY: 3.0,
+      },
+    ];
   }
 }

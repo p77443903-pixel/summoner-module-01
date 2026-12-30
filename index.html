@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>SUMMONER — Module 01: GOD Character · Gold Arena</title>
+    <link rel="icon" type="image/png" href="./assets/icons/xp_crown.png" />
+    <meta
+      name="description"
+      content="SUMMONER Module 01 — AAA 3D Action RPG featuring GOD Character, Divine Covenant, and Gold Arena built with procedural PBR shaders and Three.js."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./src/styles/hud.css" />
+    <link rel="stylesheet" href="./src/styles/worldHud.css" />
+    <link rel="stylesheet" href="./src/styles/endgame.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="SUMMONER Module 01 3D World"></canvas>
+
+    <!-- Atmospheric Screen Vignette -->
+    <div class="screen-vignette" aria-hidden="true"></div>
+
+    <!-- Clean Independent Selection Overlay (DEC-007 LOCKED: Character & Arena decoupled) -->
+    <section id="selection-overlay" class="selection-overlay" role="dialog" aria-label="Module 01 Independent Selection">
+      <div class="selection-card">
+        <header class="selection-header">
+          <div class="title-crest">
+            <img src="./assets/icons/xp_crown.png" alt="SUMMONER Crown" class="crest-icon" />
+          </div>
+          <h1>SUMMONER</h1>
+          <p class="subtitle">MODULE 01 &middot; GOD CHARACTER &amp; GOLD ARENA</p>
+        </header>
+
+        <div class="independent-panels">
+          <!-- Independent System 1: Character Selection -->
+          <div class="select-panel" id="character-selection-panel">
+            <span class="panel-label">Character Selection</span>
+            <div class="choice-card active" data-character-id="god">
+              <img src="./assets/icons/god_portrait.png" alt="GOD Champion" class="choice-avatar" />
+              <div class="choice-info">
+                <strong>GOD</strong>
+                <span>Royal Sword &amp; Dual Pistols</span>
+                <small>Balanced &middot; Captain &middot; Covenant</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Independent System 2: Arena Selection -->
+          <div class="select-panel" id="arena-selection-panel">
+            <span class="panel-label">Arena Selection</span>
+            <div class="choice-card active" data-arena-id="gold_arena">
+              <img src="./assets/icons/demon_crest.png" alt="Gold Arena" class="choice-avatar crest-round" />
+              <div class="choice-info">
+                <strong>Gold Arena</strong>
+                <span>Objective: Final Demon Lord</span>
+                <small>Sacred &middot; Golden &middot; Ashen &middot; Demon</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button id="enter-arena-btn" class="enter-btn" type="button">
+          <span>ENTER GOLD ARENA</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Live Mobile-Friendly Gameplay HUD (Figure 4 & Figure 5 — ZERO debug buttons) -->
+    <div id="live-hud" class="live-hud hidden" aria-hidden="true">
+      <!-- Top-Left: Captain HP/XP & 4/4 Covenant Rail -->
+      <aside class="hud-captain">
+        <div class="captain-medallion">
+          <img src="./assets/icons/god_portrait.png" alt="GOD Captain" />
+          <span class="medallion-badge">GOD</span>
+        </div>
+        <div class="captain-bars">
+          <div class="captain-title-row">
+            <span class="captain-name">CAPTAIN</span>
+            <span class="covenant-pill" id="covenant-status">
+              <i class="dot linked"></i><i class="dot linked"></i><i class="dot linked"></i><i class="dot linked"></i>
+              <strong>4/4</strong>
+            </span>
+          </div>
+          <div class="bar-track hp-track">
+            <div class="bar-fill hp-fill" id="hp-bar-fill" style="width: 100%"></div>
+            <span class="bar-text" id="hp-bar-text">1200 / 1200</span>
+          </div>
+          <div class="bar-track xp-track">
+            <div class="bar-fill xp-fill" id="xp-bar-fill" style="width: 68%"></div>
+            <span class="bar-text" id="xp-bar-text">DIVINE ENERGY &middot; 68%</span>
+          </div>
+          <div class="squad-slivers" aria-label="Squad Vitality">
+            <div class="sliver"><i id="ally-bar-0" style="width: 100%"></i></div>
+            <div class="sliver"><i id="ally-bar-1" style="width: 100%"></i></div>
+            <div class="sliver"><i id="ally-bar-2" style="width: 100%"></i></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Top-Right: Economy Gold, Mercenaries & Primary Demon Lord Objective -->
+      <aside class="hud-status-right">
+        <div class="status-chip" title="Gold Economy">
+          <img src="./assets/icons/gold_coins.png" alt="Gold" />
+          <span id="gold-value">450</span>
+        </div>
+        <div class="status-chip" title="Mercenary Slots">
+          <img src="./assets/icons/merc_banners.png" alt="Mercenaries" />
+          <span id="merc-value">0/2</span>
+        </div>
+        <div class="objective-chip" title="Primary Victory Objective">
+          <img src="./assets/icons/demon_crest.png" alt="Demon Lord" />
+          <div class="objective-copy">
+            <small>SACRED LANDS</small>
+            <strong>Final Demon Lord</strong>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center subtle action pulse banner -->
+      <div id="hud-toast" class="hud-toast" aria-live="polite"></div>
+
+      <!-- Bottom-Left: Virtual Thumbstick (MOVE) -->
+      <div class="thumbstick-zone" id="thumbstick-zone" aria-label="Movement Thumbstick">
+        <div class="thumbstick-base">
+          <span class="thumbstick-dir n"></span>
+          <span class="thumbstick-dir s"></span>
+          <span class="thumbstick-dir e"></span>
+          <span class="thumbstick-dir w"></span>
+          <div class="thumbstick-knob" id="thumbstick-knob">
+            <span>MOVE</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Center: One-Thumb Covenant Quick-Share Radial Wheel (Figure 4) -->
+      <div class="covenant-radial" id="covenant-radial">
+        <div class="radial-petals" id="radial-petals">
+          <button class="radial-petal p-hp" type="button" data-share="hp" title="Share HP">
+            <img src="./assets/icons/hp_chalice.png" alt="Share HP" />
+            <span>HP</span>
+          </button>
+          <button class="radial-petal p-xp" type="button" data-share="xp" title="Share XP">
+            <img src="./assets/icons/xp_crown.png" alt="Share XP" />
+            <span>XP</span>
+          </button>
+          <button class="radial-petal p-link" type="button" data-share="link" title="Covenant Pulse">
+            <img src="./assets/icons/covenant_link.png" alt="Covenant Link" />
+            <span>LINK</span>
+          </button>
+          <button class="radial-petal p-loot" type="button" data-share="loot" title="Rally Mercenaries">
+            <img src="./assets/icons/merc_banners.png" alt="Mercenary Rally" />
+            <span>ALLY</span>
+          </button>
+        </div>
+        <button class="share-core-btn" id="share-core-btn" type="button" aria-label="Open Covenant Quick-Share Wheel">
+          <img src="./assets/icons/covenant_link.png" alt="Share" />
+          <strong>SHARE</strong>
+          <small>HP / XP / Loot</small>
+        </button>
+      </div>
+
+      <!-- Bottom-Right: Balanced Combat Arc (Attack, Swap, Defence, Support) -->
+      <div class="combat-arc" aria-label="Balanced Combat Controls">
+        <button class="arc-btn btn-def" id="btn-def" type="button" aria-label="Defence Ward">
+          <img src="./assets/icons/defence_ward.png" alt="Defence" />
+          <span>DEF</span>
+        </button>
+        <button class="arc-btn btn-sup" id="btn-sup" type="button" aria-label="Covenant Support">
+          <img src="./assets/icons/hp_chalice.png" alt="Support" />
+          <span>SUP</span>
+        </button>
+        <button class="arc-btn btn-swap" id="btn-swap" type="button" aria-label="Swap Sword and Dual Pistols">
+          <img src="./assets/icons/dual_pistols.png" id="swap-icon" alt="Swap Weapon" />
+          <span id="swap-label">SWAP</span>
+        </button>
+        <button class="arc-btn btn-atk" id="btn-atk" type="button" aria-label="Primary Attack">
+          <img src="./assets/icons/sword_attack.png" id="atk-icon" alt="Attack" />
+          <span id="atk-label">ATK</span>
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

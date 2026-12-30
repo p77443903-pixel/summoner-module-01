@@ -1,0 +1,272 @@
+/* SUMMONER — Module 01: Milestone 3 World HUD, Minimap, NPC Modals & Mercenary Command Pill */
+
+.world-minimap {
+  position: absolute;
+  top: 66px;
+  right: max(14px, env(safe-area-inset-right));
+  width: 176px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--obsidian-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--gold-line);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+
+.world-minimap canvas {
+  display: block;
+  width: 164px;
+  height: 108px;
+  border-radius: 9px;
+  border: 1px solid rgba(212, 164, 70, 0.32);
+}
+
+.minimap-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+}
+
+.minimap-caption span:last-child {
+  color: var(--sapphire-bright);
+}
+
+/* Cinematic Region Entry Banner */
+.region-banner {
+  position: fixed;
+  top: 104px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  padding: 9px 26px;
+  border-radius: 26px;
+  background: linear-gradient(90deg, rgba(13, 19, 33, 0.15), rgba(13, 19, 33, 0.88), rgba(13, 19, 33, 0.15));
+  border-top: 1px solid var(--gold);
+  border-bottom: 1px solid var(--gold);
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: 0.18em;
+  color: var(--ivory);
+  text-transform: uppercase;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+  z-index: 12;
+  white-space: nowrap;
+}
+
+.region-banner.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Contextual Interact Pill */
+.interact-pill {
+  position: fixed;
+  bottom: 146px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  border-radius: 28px;
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.88), rgba(13, 19, 33, 0.94));
+  border: 1.5px solid var(--gold-bright);
+  color: var(--ivory);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 14;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(59, 130, 246, 0.35);
+}
+
+/* Compact Mercenary Command Pill (Owner/Player authority — DEC-008) */
+.merc-cmd-pill {
+  position: fixed;
+  bottom: 124px;
+  left: max(18px, env(safe-area-inset-left));
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 20px;
+  background: var(--obsidian-glass);
+  border: 1px solid var(--gold-line);
+  pointer-events: auto;
+  z-index: 14;
+}
+
+.merc-cmd-pill button {
+  border: none;
+  border-radius: 14px;
+  padding: 5px 9px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.merc-cmd-pill button.active {
+  background: var(--gold);
+  color: #0b1120;
+}
+
+/* Secondary Obsidian-Gold Modal (NPCs, Forge, Mercenary Guild, Royal Council) */
+.world-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(5, 8, 16, 0.65);
+  backdrop-filter: blur(6px);
+}
+
+.world-modal {
+  width: min(460px, 100%);
+  padding: 22px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(16, 24, 42, 0.96), rgba(9, 13, 24, 0.98));
+  border: 1px solid var(--gold);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.68);
+  color: var(--ivory);
+}
+
+.world-modal h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: var(--gold-bright);
+}
+
+.world-modal .modal-sub {
+  margin: 0 0 14px;
+  font-size: 11px;
+  color: var(--sapphire-bright);
+  letter-spacing: 0.08em;
+}
+
+.world-modal p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #dbe3f0;
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.modal-btn {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--gold-line);
+  background: rgba(29, 78, 216, 0.28);
+  color: var(--ivory);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.modal-btn:hover {
+  background: rgba(59, 130, 246, 0.42);
+  border-color: var(--gold-bright);
+}
+
+.modal-btn.close-btn {
+  text-align: center;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+}
+
+.council-meter {
+  margin-bottom: 8px;
+}
+
+.council-meter label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 3px;
+  color: var(--gold-bright);
+}
+
+.council-meter .track {
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.council-meter .fill {
+  height: 100%;
+  background: linear-gradient(90deg, #1d4ed8, #d4a446);
+}
+
+.merc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 164, 70, 0.22);
+  margin-bottom: 6px;
+}
+
+.merc-row-info strong {
+  display: block;
+  font-size: 12px;
+  color: var(--ivory);
+}
+
+.merc-row-info small {
+  font-size: 10px;
+  color: #fca5a5;
+}
+
+.merc-row-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.merc-row-btns button {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--gold-line);
+  background: rgba(29, 78, 216, 0.35);
+  color: var(--ivory);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .world-minimap {
+    width: 128px;
+    top: 62px;
+  }
+  .world-minimap canvas {
+    width: 116px;
+    height: 76px;
+  }
+  .merc-cmd-pill {
+    bottom: 132px;
+  }
+}

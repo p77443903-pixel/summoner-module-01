@@ -33,13 +33,15 @@ export class CombatVFX {
   spawnSwordSlash(origin, yaw, comboStep = 1) {
     const isFinisher = comboStep === 4;
     this.quarksVfx?.spawnSwordSparks(origin, isFinisher);
+    const slashColor = new THREE.Color(isFinisher ? 0xffe9a8 : 0xbfe3ff).multiplyScalar(isFinisher ? 2.4 : 1.9);
     const mat = new THREE.MeshBasicMaterial({
-      color: isFinisher ? 0xf5d68a : 0x60a5fa,
+      color: slashColor,
       transparent: true,
       opacity: 0.92,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     const mesh = new THREE.Mesh(this._slashGeo, mat);
     mesh.position.set(origin.x, origin.y + 1.25, origin.z);
@@ -62,28 +64,30 @@ export class CombatVFX {
 
   spawnPistolBolt(origin, dir) {
     this.quarksVfx?.spawnPistolSparks(origin);
-    // Muzzle flash flare
+    // Muzzle flash flare (HDR > 0.85 for selective mipmap bloom)
     const flash = new THREE.Mesh(
       this._flashGeo,
       new THREE.MeshBasicMaterial({
-        color: 0x93c5fd,
+        color: new THREE.Color(0xffe9a8).multiplyScalar(2.6),
         transparent: true,
         opacity: 1,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       })
     );
     flash.position.copy(origin);
     this.scene.add(flash);
     this.slashes.push({ mesh: flash, age: 0, maxAge: 0.08, startScale: 1.0 });
 
-    // Energy bolt projectile
+    // Energy bolt projectile (fantasy sapphire-gold HDR core)
     const boltMat = new THREE.MeshBasicMaterial({
-      color: 0x60a5fa,
+      color: new THREE.Color(0x93c5fd).multiplyScalar(2.4),
       transparent: true,
       opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     const bolt = new THREE.Mesh(this._boltGeo, boltMat);
     bolt.position.copy(origin);

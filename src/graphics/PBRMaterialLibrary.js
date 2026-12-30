@@ -1085,8 +1085,8 @@ export class PBRMaterialLibrary {
     this.materials.burnishedGold = new THREE.MeshStandardMaterial({
       ...goldMaps,
       color: 0xb88830,
-      metalness: 0.85,
-      roughness: 0.3,
+      metalness: 0.96,
+      roughness: 0.25,
       bumpScale: 0.05,
       envMapIntensity: 0.85,
     });
@@ -1095,8 +1095,8 @@ export class PBRMaterialLibrary {
     this.materials.goldTrim = new THREE.MeshStandardMaterial({
       ...goldTrimMaps,
       color: 0xc29238,
-      metalness: 0.86,
-      roughness: 0.28,
+      metalness: 0.96,
+      roughness: 0.24,
       bumpScale: 0.045,
       envMapIntensity: 0.9,
     });
@@ -1105,8 +1105,8 @@ export class PBRMaterialLibrary {
     this.materials.sapphireCore = new THREE.MeshPhysicalMaterial({
       ...sapphireMaps,
       color: 0x2563eb,
-      emissive: 0x3b82f6,
-      emissiveIntensity: 1.85,
+      emissive: 0x1e5cff,
+      emissiveIntensity: 3.0,
       roughness: 0.16,
       metalness: 0.22,
       clearcoat: 0.8,
@@ -1118,8 +1118,8 @@ export class PBRMaterialLibrary {
 
     this.materials.sapphireGlowSoft = new THREE.MeshStandardMaterial({
       color: 0x3b82f6,
-      emissive: 0x2563eb,
-      emissiveIntensity: 1.25,
+      emissive: 0x1e5cff,
+      emissiveIntensity: 1.8,
       roughness: 0.28,
       metalness: 0.12,
       toneMapped: false,
@@ -1181,8 +1181,8 @@ export class PBRMaterialLibrary {
       color: 0x615a4e,
       roughness: 0.62,
       metalness: 0.14,
-      emissive: 0x3b82f6,
-      emissiveIntensity: 0.72,
+      emissive: 0x1e5cff,
+      emissiveIntensity: 0.95,
       bumpScale: 0.08,
       envMapIntensity: 0.25,
     });
@@ -1195,8 +1195,8 @@ export class PBRMaterialLibrary {
       color: 0x1e1b22,
       roughness: 0.56,
       metalness: 0.52,
-      emissive: 0xdc2626,
-      emissiveIntensity: 1.4,
+      emissive: 0xff4e1a,
+      emissiveIntensity: 2.2,
       bumpScale: 0.12,
       envMapIntensity: 0.35,
       uniforms: { uTime: this.csmTimeUniform },
@@ -1670,12 +1670,16 @@ export class PBRMaterialLibrary {
 
   applyBiomeSky(biomePreset, alpha = 1.0) {
     if (!this.skyUniforms || !biomePreset) return;
-    this.skyUniforms.uZenith.value.lerp(new THREE.Color(biomePreset.skyZenith), alpha);
-    this.skyUniforms.uMid.value.lerp(new THREE.Color(biomePreset.skyMid), alpha);
-    this.skyUniforms.uHorizon.value.lerp(new THREE.Color(biomePreset.skyHorizon), alpha);
-    this.skyUniforms.uGlow.value.lerp(new THREE.Color(biomePreset.skyGlow), alpha);
-    const sunDir = new THREE.Vector3(...biomePreset.sunPos).normalize();
-    this.skyUniforms.uSunDir.value.lerp(sunDir, alpha).normalize();
+    if (!this._skyTmpColor) {
+      this._skyTmpColor = new THREE.Color();
+      this._skyTmpVec = new THREE.Vector3();
+    }
+    this.skyUniforms.uZenith.value.lerp(this._skyTmpColor.set(biomePreset.skyZenith), alpha);
+    this.skyUniforms.uMid.value.lerp(this._skyTmpColor.set(biomePreset.skyMid), alpha);
+    this.skyUniforms.uHorizon.value.lerp(this._skyTmpColor.set(biomePreset.skyHorizon), alpha);
+    this.skyUniforms.uGlow.value.lerp(this._skyTmpColor.set(biomePreset.skyGlow), alpha);
+    this._skyTmpVec.set(biomePreset.sunPos[0], biomePreset.sunPos[1], biomePreset.sunPos[2]).normalize();
+    this.skyUniforms.uSunDir.value.lerp(this._skyTmpVec, alpha).normalize();
   }
 
   update(elapsedSec) {

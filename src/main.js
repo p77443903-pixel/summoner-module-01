@@ -133,6 +133,7 @@ const bossUi = new BossAndEndgameUI({
     if (gameEnded) return;
     covenant.reinforceLink();
     quarksVfx.spawnCovenantSparks(playerPos);
+    engine.triggerDivineCovenantGlow(1.35);
     animCtrl.triggerDivinePower(playerYaw);
     combatManager.triggerFinalDivineCovenant(playerPos, engine.camera);
   },
@@ -158,6 +159,8 @@ const combatManager = new CombatManager(
     onBossDefeated: (boss, count) => {
       worldState.gold += boss.gold;
       quarksVfx.spawnCovenantSparks(boss.pos);
+      engine.triggerBossPhaseShift(0.95);
+      engine.triggerDivineCovenantGlow(0.8);
       hud.syncWorldStatus(worldState);
       hud.showToast(`${boss.name.toUpperCase()} SLAIN · BARRIER WEAKENED (${count}/3)`);
     },
@@ -167,12 +170,16 @@ const combatManager = new CombatManager(
       hud.syncWorldStatus(worldState);
       covenant.reinforceLink();
       quarksVfx.spawnCovenantSparks(playerPos);
+      engine.triggerDivineCovenantGlow(1.35);
       animCtrl.triggerVictorySalute();
       setTimeout(() => bossUi.showVictoryScreen(worldState, bossesDefeated), 900);
     },
     onPlayerHit: (dmg) => {
       if (gameEnded) return;
       camShakeTimer = Math.max(camShakeTimer, 0.12);
+      if (worldState.currentRegion === 'demon_territory') {
+        engine.triggerLavaBurnTint(0.8);
+      }
       if (hud.applyCombatDamage(dmg)) {
         gameEnded = true;
         for (const m of worldState.getLivingMercs()) {
@@ -251,6 +258,7 @@ function skipTempleRitualCinematic() {
   while (!worldState.templeRitualComplete) worldState.advanceTempleRitual();
   covenant.reinforceLink();
   quarksVfx.spawnCovenantSparks(playerPos);
+  engine.triggerDivineCovenantGlow(1.0);
   hud.syncWorldStatus(worldState);
   hud.showToast('DIVINE ALTAR AWAKENED · MARCH TO GOLDEN KINGDOM');
   raycastCamera.setAngles(-Math.PI * 0.5, BALANCE_CONFIG.camera.defaultPitch, BALANCE_CONFIG.camera.defaultDistance, true);
@@ -264,10 +272,12 @@ function advanceRitualStepUI() {
   else if (stepDef.step === 3 || stepDef.step === 4) {
     sfx.playDivineShockwave();
     quarksVfx.spawnCovenantSparks(playerPos);
+    engine.triggerDivineCovenantGlow(stepDef.step === 4 ? 1.25 : 0.9);
     animCtrl.triggerDivinePower(playerYaw);
   } else if (stepDef.step === 5) {
     sfx.playCovenantPulse('xp');
     covenant.reinforceLink();
+    engine.triggerDivineCovenantGlow(0.85);
   } else {
     sfx.playCovenantPulse('hp');
   }
@@ -285,6 +295,7 @@ const worldHud = new WorldHudPanels(worldState, {
     hud.healFullSquad();
     covenant.shareHP();
     quarksVfx.spawnCovenantSparks(playerPos);
+    engine.triggerDivineCovenantGlow(0.85);
     animCtrl.triggerSupport();
     sfx.playCovenantPulse('hp');
   },
@@ -327,6 +338,7 @@ const triggerPrimaryAttack = () => {
   const forgeBonus = 1 + (worldState.forgeLevel - 1) * 0.22;
   if (res?.type === 'sword') {
     altarPulse = res.comboStep === 4 ? 1.35 : 0.7;
+    if (res.comboStep === 4) engine.triggerDivineCovenantGlow(1.25);
     const dmg = BALANCE_CONFIG.godCharacter.swordComboDamage[res.comboStep - 1] * forgeBonus;
     checkWardStoneHits(playerPos, 7.5);
     combatManager.playerAttackHit(playerPos, 4.8, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0);
@@ -438,13 +450,14 @@ window.addEventListener('keydown', (e) => {
     else { animCtrl.triggerDefence(); hud.showToast('HEXAGONAL SAPPHIRE WARD ACTIVE'); }
   } else if (k === 'e') {
     if (activeInteractable) handleInteract(activeInteractable);
-    else { animCtrl.triggerSupport(); covenant.shareHP(); }
+    else { animCtrl.triggerSupport(); covenant.shareHP(); engine.triggerDivineCovenantGlow(0.75); }
   } else if (k === 'q' || k === ' ') {
     e.preventDefault();
     animCtrl.triggerDivinePower(playerYaw);
     checkWardStoneHits(playerPos, 14);
     combatManager.playerAttackHit(playerPos, 11, BALANCE_CONFIG.godCharacter.divinePowerDamage, 'sword', engine.camera, true);
     covenant.reinforceLink();
+    engine.triggerDivineCovenantGlow(1.25);
     hud.showToast('DIVINE POWER SHOCKWAVE');
   } else if (k === 'v') animCtrl.triggerVictorySalute();
   else if (k === 'tab' || k === '1' || k === '2') {
@@ -535,7 +548,6 @@ function animate(now) {
     godRig.root.rotation.y = playerYaw;
     if (lobbyPedestal) lobbyPedestal.rotation.y = Math.sin(elapsedSec * 0.4) * 0.08;
     raycastCamera.controls.update(dt);
-    engine.followShadowTarget(playerPos);
     materialLib.update(elapsedSec);
     worldTerrain.updateWater(dt);
     sacredLands.updateWater?.(dt);
@@ -545,6 +557,8 @@ function animate(now) {
     animCtrl.update(dt, elapsedSec, 0);
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt, playerPos);
+    engine.updateBiomeTransition(dt);
+    engine.followShadowTarget(playerPos);
     engine.render();
     updatePerfBadge(rawDt);
     return;
@@ -569,7 +583,6 @@ function animate(now) {
       ritualCinematicActive = false;
       worldHud.setRitualSkipVisible(false);
     }
-    engine.followShadowTarget(playerPos);
     materialLib.update(elapsedSec);
     worldTerrain.updateWater(dt);
     sacredLands.updateWater?.(dt);
@@ -580,6 +593,8 @@ function animate(now) {
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt, playerPos);
     vfx.update(dt);
+    engine.updateBiomeTransition(dt);
+    engine.followShadowTarget(playerPos);
     engine.render();
     updatePerfBadge(rawDt);
     return;
@@ -736,11 +751,12 @@ function animate(now) {
   engine.altarLight.position.set(playerPos.x, playerPos.y + 3.6, playerPos.z);
   if (altarPulse > 0.001) altarPulse = Math.max(0, altarPulse - dt * 1.6);
   engine.altarLight.intensity = 8 + Math.sin(elapsedSec * 2.1) * 1.5 + altarPulse * 14;
-  engine.followShadowTarget(playerPos);
 
   // Crisp 40ms hit-stop freeze on heavy sword finishers, parries & boss stagger breaks!
   if (hitStopTimer > 0) {
     hitStopTimer = Math.max(0, hitStopTimer - dt);
+    engine.updateBiomeTransition(dt);
+    engine.followShadowTarget(playerPos);
     engine.render();
     updatePerfBadge(rawDt);
     return;
@@ -761,6 +777,7 @@ function animate(now) {
   quarksVfx.update(dt, playerPos);
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
+  engine.followShadowTarget(playerPos);
 
   raycastCamera.setTarget(playerPos);
   raycastCamera.update(dt, { isAirborne: physRes.isAirborne });

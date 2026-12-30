@@ -62,13 +62,12 @@ export function buildBossRig(bossId, materialLib) {
   const tatteredCrimson = new THREE.MeshStandardMaterial({
     color: 0x561119, emissive: 0x3b080b, emissiveIntensity: 0.35, roughness: 0.86, side: THREE.DoubleSide,
   });
-  const hitFlashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
 
   const refs = {
     body: new THREE.Group(), head: null, armR: null, armL: null,
     legL: null, legR: null, wingL: null, wingR: null, tail: null,
     lanterns: [], sword: null, cape: null, core: null, auraRing: null,
-    hitFlashMat, origMats: [],
+    origMats: [],
   };
   root.add(refs.body);
   const body = refs.body;

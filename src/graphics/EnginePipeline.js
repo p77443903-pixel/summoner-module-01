@@ -250,11 +250,19 @@ export class EnginePipeline {
 
   setBiome(biomeId) {
     const next = BIOME_PRESETS[biomeId];
-    if (next) this.targetBiome = next;
+    if (next) {
+      this.currentBiome = next;
+      this.targetBiome = next;
+    }
     const directorId = DIRECTOR_BIOME_MAP[biomeId];
     if (this.colorDirector && directorId) {
       this.colorDirector.setBiome(directorId, 1.5);
     }
+  }
+
+  setCamera(camera) {
+    if (camera) this.camera = camera;
+    this.colorDirector?.setCamera(camera);
   }
 
   triggerDivineCovenantGlow(strength = 1) {

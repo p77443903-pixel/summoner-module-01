@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import {
   buildRoyalDivineSword,
   buildRoyalScabbard,
@@ -12,7 +13,7 @@ import {
  * Male royal champion in ivory-white & burnished gold layered plate armour with
  * luminous sapphire diamond chest core, broad gold-trimmed pauldrons, gauntlet
  * energy conduits, dual hip pistol holsters, diagonal back scabbard, split
- * vertex-animated ivory-gold cape, silver-white anime hair, and GLTFLoader hook.
+ * vertex-animated ivory-gold cape, silver-white anime hair, and GLTFLoader+DRACOLoader hook.
  */
 
 export class GodCharacterRig {
@@ -38,11 +39,16 @@ export class GodCharacterRig {
   }
 
   /**
-   * Drop-in GLTFLoader hook for replacing the procedural rig with an authored .glb model
-   * without breaking animation controllers or weapon/covenant sockets.
+   * Drop-in GLTFLoader + DRACOLoader hook for replacing the procedural rig with
+   * an authored or Draco-compressed .glb model without breaking animations/sockets.
    */
-  async loadCharacterModel(url) {
+  async loadCharacterModel(url, dracoDecoderPath = null) {
     const loader = new GLTFLoader();
+    if (dracoDecoderPath) {
+      const draco = new DRACOLoader();
+      draco.setDecoderPath(dracoDecoderPath);
+      loader.setDRACOLoader(draco);
+    }
     const gltf = await loader.loadAsync(url);
     if (this.externalModel) this.root.remove(this.externalModel);
     if (this.bones.hips) this.bones.hips.visible = false;

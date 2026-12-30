@@ -9,9 +9,10 @@ import * as THREE from 'three';
  */
 
 export class CombatVFX {
-  constructor(scene, materialLib) {
+  constructor(scene, materialLib, quarksVfx = null) {
     this.scene = scene;
     this.mat = materialLib.materials;
+    this.quarksVfx = quarksVfx;
     this.slashes = [];
     this.bolts = [];
     this.rings = [];
@@ -25,8 +26,13 @@ export class CombatVFX {
     this._slashGeo = new THREE.RingGeometry(1.1, 1.95, 24, 1, -Math.PI * 0.65, Math.PI * 1.3);
   }
 
+  setQuarksVFX(quarksVfx) {
+    this.quarksVfx = quarksVfx;
+  }
+
   spawnSwordSlash(origin, yaw, comboStep = 1) {
     const isFinisher = comboStep === 4;
+    this.quarksVfx?.spawnSwordSparks(origin, isFinisher);
     const mat = new THREE.MeshBasicMaterial({
       color: isFinisher ? 0xf5d68a : 0x60a5fa,
       transparent: true,
@@ -55,6 +61,7 @@ export class CombatVFX {
   }
 
   spawnPistolBolt(origin, dir) {
+    this.quarksVfx?.spawnPistolSparks(origin);
     // Muzzle flash flare
     const flash = new THREE.Mesh(
       this._flashGeo,
@@ -107,6 +114,7 @@ export class CombatVFX {
   }
 
   spawnDivinePowerBurst(origin) {
+    this.quarksVfx?.spawnCovenantSparks(origin);
     // Skyward sapphire-gold light pillar + dual shockwave rings
     const pillarMat = new THREE.MeshBasicMaterial({
       color: 0x60a5fa,

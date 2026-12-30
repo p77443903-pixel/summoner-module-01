@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { Water } from 'three/examples/jsm/objects/Water.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 /**
  * SUMMONER — Module 01: BGMI-SCALE 1000 x 1000 Gold Arena Open World Terrain (Figure 6)
@@ -286,6 +292,8 @@ export class WorldTerrain {
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
+    // Instant 60 FPS raycasting & collision queries via three-mesh-bvh!
+    geo.computeBoundsTree();
 
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -306,19 +314,54 @@ export class WorldTerrain {
     this.terrainMesh = mesh;
   }
 
-  _buildGrandSea() {
-    // Deep sapphire ocean (#0F294A) with animated vertex wave ripples & sun specular
-    const seaGeo = new THREE.PlaneGeometry(1100, 340, 72, 24);
-    this.seaUniforms = { uTime: { value: 0 } };
-    this.mat.celestialPool.uniforms.uDeep.value.set(0x071a33);
-    this.mat.celestialPool.uniforms.uShallow.value.set(0x0f294a);
-    this.mat.celestialPool.uniforms.uGlint.value.set(0x7cb6e8);
+  _buildWaterNormalTexture(size = 256) {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = (x / size) * Math.PI * 2;
+        const v = (y / size) * Math.PI * 2;
+        const nx = Math.sin(u * 3 + v * 2) * 0.35 + Math.cos(u * 7 - v * 5) * 0.2;
+        const ny = Math.cos(v * 4 + u * 2) * 0.35 + Math.sin(v * 6 + u * 5) * 0.2;
+        const i = (y * size + x) * 4;
+        img.data[i] = Math.floor((nx * 0.5 + 0.5) * 255);
+        img.data[i + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
+        img.data[i + 2] = 235;
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
 
-    const sea = new THREE.Mesh(seaGeo, this.mat.celestialPool);
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.set(0, -4.5, 365);
-    sea.name = 'GrandSea_Ocean';
-    this.scene.add(sea);
+  _buildGrandSea() {
+    // Official Three.js Water addon for Grand Sea (#0F294A) with procedural normal map (100% offline!)
+    const seaGeo = new THREE.PlaneGeometry(1100, 340);
+    this.grandSea = new Water(seaGeo, {
+      textureWidth: 512,
+      textureHeight: 512,
+      waterNormals: this._buildWaterNormalTexture(256),
+      sunDirection: new THREE.Vector3(0.45, 0.55, 0.42).normalize(),
+      sunColor: 0xffe4b8,
+      waterColor: 0x0f294a,
+      distortionScale: 3.2,
+      fog: true,
+    });
+    this.grandSea.rotation.x = -Math.PI / 2;
+    this.grandSea.position.set(0, -4.5, 365);
+    this.grandSea.name = 'GrandSea_Water';
+    this.scene.add(this.grandSea);
+  }
+
+  updateWater(dt) {
+    if (this.grandSea?.material?.uniforms?.time) {
+      this.grandSea.material.uniforms.time.value += dt * 0.45;
+    }
   }
 
   _buildMoltenChasmRiver() {

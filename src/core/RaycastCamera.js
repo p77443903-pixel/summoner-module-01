@@ -1,12 +1,15 @@
 import * as THREE from 'three';
+import CameraControls from 'camera-controls';
 import { BALANCE_CONFIG } from '../config/balanceConfig.js';
 
+CameraControls.install({ THREE });
+
 /**
- * SUMMONER — Module 01: Spring-Damped Third-Person Raycast Camera
- *
- * Uses THREE.Raycaster against world geometry (walls, pillars, arches, terrain,
- * bosses) so the camera smoothly pulls forward on obstruction and NEVER clips
- * inside geometry. Supports both pointer drag and touch-drag look + wheel zoom.
+ * SUMMONER — Module 01: Smooth Damped Third-Person RPG Camera
+ * Integrates:
+ *  - yomotsu/camera-controls: silky damped follow, smooth transitions between
+ *    Lobby, Exploration, Combat & Temple Ritual, and native colliderMeshes support.
+ *  - gkjohnson/three-mesh-bvh: accelerated first-hit raycast wall/pillar collision pull-in.
  */
 
 export class RaycastCamera {
@@ -16,167 +19,89 @@ export class RaycastCamera {
     this.colliders = colliders;
 
     const cfg = BALANCE_CONFIG.camera;
-    this.yaw = cfg.defaultYaw;
-    this.pitch = cfg.defaultPitch;
-    this.distance = cfg.defaultDistance;
-    this.targetDistance = cfg.defaultDistance;
+    this.controls = new CameraControls(camera, domElement);
+    this.controls.smoothTime = 0.16;
+    this.controls.draggingSmoothTime = 0.08;
+    this.controls.dampingFactor = 0.12;
+    this.controls.minDistance = cfg.minDistance;
+    this.controls.maxDistance = cfg.maxDistance;
+    this.controls.minPolarAngle = Math.PI * 0.5 - cfg.maxPitch;
+    this.controls.maxPolarAngle = Math.PI * 0.5 - cfg.minPitch;
+    this.controls.truckSpeed = 0; // Lock pure third-person RPG orbit
+    this.controls.colliderMeshes = colliders;
 
-    this.target = new THREE.Vector3(0, 0, 2.2);
-    this.currentFocus = new THREE.Vector3(0, cfg.heightOffset, 2.2);
-    this.currentPos = new THREE.Vector3(0, 4.5, 11);
-
-    this.raycaster = new THREE.Raycaster();
-    this.raycaster.firstHitOnly = true; // Accelerated when three-mesh-bvh is attached
-
-    this._desiredPos = new THREE.Vector3();
+    this.target = new THREE.Vector3(0, 0, 0);
     this._focusPoint = new THREE.Vector3();
-    this._rayDir = new THREE.Vector3();
     this._right = new THREE.Vector3();
-    this._isDragging = false;
-    this._activePointerId = null;
-    this._lastX = 0;
-    this._lastY = 0;
-    this._autoOrbit = true;
-    this._idleTimer = 0;
-    this._wasBlocked = false;
+    this._rayDir = new THREE.Vector3();
+    this.raycaster = new THREE.Raycaster();
+    this.raycaster.firstHitOnly = true; // Accelerated by three-mesh-bvh!
 
-    this._bindEvents();
+    this._wasBlocked = false;
+    this.setAngles(cfg.defaultYaw, cfg.defaultPitch, cfg.defaultDistance);
   }
 
   setColliders(meshes) {
     this.colliders = meshes;
+    this.controls.colliderMeshes = meshes;
   }
 
   setTarget(positionVector) {
     this.target.copy(positionVector);
   }
 
-  setAngles(yaw, pitch, distance) {
-    this.yaw = yaw;
-    this.pitch = THREE.MathUtils.clamp(pitch, BALANCE_CONFIG.camera.minPitch, BALANCE_CONFIG.camera.maxPitch);
-    if (typeof distance === 'number') {
-      this.targetDistance = THREE.MathUtils.clamp(
-        distance,
-        BALANCE_CONFIG.camera.minDistance,
-        BALANCE_CONFIG.camera.maxDistance
-      );
-    }
+  setAngles(yaw, pitch, distance, enableTransition = false) {
+    const cfg = BALANCE_CONFIG.camera;
+    const clampedPitch = THREE.MathUtils.clamp(pitch, cfg.minPitch, cfg.maxPitch);
+    const polar = Math.PI * 0.5 - clampedPitch;
+    const dist = typeof distance === 'number'
+      ? THREE.MathUtils.clamp(distance, cfg.minDistance, cfg.maxDistance)
+      : this.controls.distance;
+
+    this.controls.rotateTo(yaw, polar, enableTransition);
+    this.controls.dollyTo(dist, enableTransition);
   }
 
-  _bindEvents() {
-    const cfg = BALANCE_CONFIG.camera;
-
-    this.domElement.addEventListener('pointerdown', (e) => {
-      // Allow UI buttons/thumbstick to capture their own pointers without rotating camera
-      if (e.target !== this.domElement) return;
-      this._isDragging = true;
-      this._activePointerId = e.pointerId;
-      this._lastX = e.clientX;
-      this._lastY = e.clientY;
-      this._autoOrbit = false;
-      this._idleTimer = 0;
-      this.domElement.setPointerCapture?.(e.pointerId);
-    });
-
-    this.domElement.addEventListener('pointermove', (e) => {
-      if (!this._isDragging || e.pointerId !== this._activePointerId) return;
-      const dx = e.clientX - this._lastX;
-      const dy = e.clientY - this._lastY;
-      this._lastX = e.clientX;
-      this._lastY = e.clientY;
-
-      this.yaw -= dx * cfg.rotationSensitivity;
-      this.pitch = THREE.MathUtils.clamp(
-        this.pitch + dy * cfg.rotationSensitivity,
-        cfg.minPitch,
-        cfg.maxPitch
-      );
-      this._idleTimer = 0;
-    });
-
-    const endDrag = (e) => {
-      if (e.pointerId === this._activePointerId) {
-        this._isDragging = false;
-        this._activePointerId = null;
-      }
-    };
-    this.domElement.addEventListener('pointerup', endDrag);
-    this.domElement.addEventListener('pointercancel', endDrag);
-
-    this.domElement.addEventListener(
-      'wheel',
-      (e) => {
-        e.preventDefault();
-        this.targetDistance = THREE.MathUtils.clamp(
-          this.targetDistance + e.deltaY * 0.0045,
-          cfg.minDistance,
-          cfg.maxDistance
-        );
-        this._autoOrbit = false;
-        this._idleTimer = 0;
-      },
-      { passive: false }
+  transitionToLookAt(pos, target, enableTransition = true) {
+    this.controls.setLookAt(
+      pos.x, pos.y, pos.z,
+      target.x, target.y, target.z,
+      enableTransition
     );
   }
 
-  update(dt, elapsedSec, isPlayerMoving = false) {
+  update(dt) {
     const cfg = BALANCE_CONFIG.camera;
+    const azim = this.controls.azimuthAngle;
 
-    // Gentle heroic showcase orbit while idle before player takes control
-    if (!this._isDragging && !isPlayerMoving) {
-      this._idleTimer += dt;
-      if (this._autoOrbit || this._idleTimer > 10.0) {
-        this.yaw += dt * 0.09;
-      }
-    } else if (isPlayerMoving) {
-      this._autoOrbit = false;
-      this._idleTimer = 0;
-    }
-
-    // Smooth shoulder-offset focus point
-    this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    // Over-the-shoulder BGMI framing (heightOffset 3.45, shoulderOffsetX 0.65)
+    this._right.set(Math.cos(azim), 0, -Math.sin(azim));
     this._focusPoint.set(
       this.target.x + this._right.x * cfg.shoulderOffsetX,
       this.target.y + cfg.heightOffset,
       this.target.z + this._right.z * cfg.shoulderOffsetX
     );
 
-    const springAlpha = 1 - Math.exp(-cfg.springStiffness * dt);
-    this.currentFocus.lerp(this._focusPoint, springAlpha);
+    this.controls.moveTo(this._focusPoint.x, this._focusPoint.y, this._focusPoint.z, false);
 
-    // Spherical orbit offset from focus
-    const cosP = Math.cos(this.pitch);
-    const sinP = Math.sin(this.pitch);
-    this._rayDir.set(Math.sin(this.yaw) * cosP, sinP, Math.cos(this.yaw) * cosP).normalize();
-
-    let resolvedDist = this.targetDistance;
+    // Extra BVH raycast safety pull-in so walls/pillars never block view
     this._wasBlocked = false;
-
-    // Raycast collision detection against world pillars/walls/terrain
     if (this.colliders.length > 0) {
-      this.raycaster.set(this.currentFocus, this._rayDir);
-      this.raycaster.far = this.targetDistance + cfg.collisionMargin;
-      const hits = this.raycaster.intersectObjects(this.colliders, false);
-      if (hits.length > 0) {
-        resolvedDist = Math.max(cfg.minDistance * 0.7, hits[0].distance - cfg.collisionMargin);
-        this._wasBlocked = true;
+      this._rayDir.subVectors(this.camera.position, this._focusPoint);
+      const dist = this._rayDir.length();
+      if (dist > 0.5) {
+        this._rayDir.normalize();
+        this.raycaster.set(this._focusPoint, this._rayDir);
+        this.raycaster.far = dist + cfg.collisionMargin;
+        const hits = this.raycaster.intersectObjects(this.colliders, false);
+        if (hits.length > 0 && hits[0].distance < dist) {
+          this.controls.dollyTo(Math.max(cfg.minDistance * 0.7, hits[0].distance - cfg.collisionMargin), false);
+          this._wasBlocked = true;
+        }
       }
     }
 
-    // Fast pull-in when occluded, gentle ease-out when clear
-    const distRate = resolvedDist < this.distance ? 20.0 : 6.5;
-    this.distance += (resolvedDist - this.distance) * (1 - Math.exp(-distRate * dt));
-
-    // Subtle cinematic breathing motion
-    const breatheY = Math.sin(elapsedSec * 1.1) * 0.04;
-    this._desiredPos.copy(this.currentFocus).addScaledVector(this._rayDir, this.distance);
-    this._desiredPos.y = Math.max(this.target.y + 0.65, this._desiredPos.y + breatheY);
-
-    const posAlpha = 1 - Math.exp(-cfg.springStiffness * 1.15 * dt);
-    this.currentPos.lerp(this._desiredPos, posAlpha);
-
-    this.camera.position.copy(this.currentPos);
-    this.camera.lookAt(this.currentFocus);
+    this.controls.update(dt);
   }
 
   getForwardXZ(out = new THREE.Vector3()) {

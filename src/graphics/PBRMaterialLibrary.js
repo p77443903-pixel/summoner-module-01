@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 
 /**
  * SUMMONER — Module 01: Procedural PBR Material & Shader Library (M01-ART-001)
@@ -623,16 +624,36 @@ export class PBRMaterialLibrary {
   }
 
   _initMaterials() {
+    this.csmTimeUniform = { value: 0 };
+    this.timeUniforms.push(this.csmTimeUniform);
+
     const ivoryMaps = buildIvoryEnamelMaps([2, 2]);
-    this.materials.ivoryEnamel = new THREE.MeshPhysicalMaterial({
+    // CustomShaderMaterial extending MeshPhysicalMaterial: pulsing sapphire runes on GOD armor!
+    this.materials.ivoryEnamel = new CustomShaderMaterial({
+      baseMaterial: THREE.MeshPhysicalMaterial,
       ...ivoryMaps,
-      color: 0xd8d1c2, // Rich shaded ivory that catches rim highlights without clipping white
+      color: 0xd8d1c2,
       roughness: 0.42,
       metalness: 0.14,
       clearcoat: 0.28,
       clearcoatRoughness: 0.3,
       bumpScale: 0.035,
       envMapIntensity: 0.55,
+      uniforms: { uTime: this.csmTimeUniform },
+      vertexShader: /* glsl */ `
+        varying vec3 vCsmPos;
+        void main() {
+          vCsmPos = position;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vCsmPos;
+        void main() {
+          float wave = smoothstep(0.94, 0.995, sin(vCsmPos.y * 12.0 - uTime * 2.2) * cos(vCsmPos.x * 10.0));
+          csm_Emissive = mix(csm_Emissive, vec3(0.22, 0.52, 1.0) * 1.15, wave * 0.42);
+        }
+      `,
     });
 
     const goldMaps = buildBurnishedGoldMaps([2, 2]);
@@ -667,7 +688,7 @@ export class PBRMaterialLibrary {
       clearcoatRoughness: 0.12,
       transparent: true,
       opacity: 0.92,
-      toneMapped: false, // Pure emissive pops crisply above 0.96 threshold!
+      toneMapped: false,
     });
 
     this.materials.sapphireGlowSoft = new THREE.MeshStandardMaterial({
@@ -682,7 +703,7 @@ export class PBRMaterialLibrary {
     const templeStoneMaps = buildTempleStoneMaps([2, 3], false);
     this.materials.templeStone = new THREE.MeshStandardMaterial({
       ...templeStoneMaps,
-      color: 0x7a7365, // Weathered warm limestone (#7A7365)
+      color: 0x7a7365,
       roughness: 0.88,
       metalness: 0.04,
       bumpScale: 0.11,
@@ -692,7 +713,7 @@ export class PBRMaterialLibrary {
     const citadelStoneMaps = buildTempleStoneMaps([4, 2], true);
     this.materials.citadelMasonry = new THREE.MeshStandardMaterial({
       ...citadelStoneMaps,
-      color: 0x4b463f, // Rich dark slate & warm sandstone (#4B463F)
+      color: 0x4b463f,
       roughness: 0.78,
       metalness: 0.12,
       bumpScale: 0.1,
@@ -702,7 +723,7 @@ export class PBRMaterialLibrary {
     const floorMaps = buildRunicFloorMaps();
     this.materials.runicFloor = new THREE.MeshStandardMaterial({
       ...floorMaps,
-      color: 0x615a4e, // Darkened temple slab so sapphire runes contrast richly!
+      color: 0x615a4e,
       roughness: 0.62,
       metalness: 0.14,
       emissive: 0x3b82f6,
@@ -712,21 +733,38 @@ export class PBRMaterialLibrary {
     });
 
     const obsidianMaps = buildObsidianMagmaMaps([2, 2]);
-    this.materials.obsidianMagma = new THREE.MeshStandardMaterial({
+    // CustomShaderMaterial extending MeshStandardMaterial: animated flowing magma veins!
+    this.materials.obsidianMagma = new CustomShaderMaterial({
+      baseMaterial: THREE.MeshStandardMaterial,
       ...obsidianMaps,
-      color: 0x1e1b22, // Charcoal obsidian (#151318 tint)
+      color: 0x1e1b22,
       roughness: 0.56,
       metalness: 0.52,
       emissive: 0xdc2626,
       emissiveIntensity: 1.4,
       bumpScale: 0.12,
       envMapIntensity: 0.35,
+      uniforms: { uTime: this.csmTimeUniform },
+      vertexShader: /* glsl */ `
+        varying vec3 vLavaPos;
+        void main() {
+          vLavaPos = position;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vLavaPos;
+        void main() {
+          float pulse = 0.72 + 0.28 * sin(uTime * 1.9 + vLavaPos.x * 0.4 + vLavaPos.z * 0.3);
+          csm_Emissive *= pulse;
+        }
+      `,
     });
 
     const groundMaps = buildSacredGroundMaps([10, 10]);
     this.materials.sacredGround = new THREE.MeshStandardMaterial({
       ...groundMaps,
-      color: 0x1e3a24, // Deep emerald moss (#1E3A24)
+      color: 0x1e3a24,
       roughness: 0.94,
       metalness: 0.02,
       bumpScale: 0.16,
@@ -744,13 +782,26 @@ export class PBRMaterialLibrary {
       envMapIntensity: 0.2,
     });
 
-    this.materials.biolumLeaf = new THREE.MeshStandardMaterial({
+    // CustomShaderMaterial extending MeshStandardMaterial: organic wind sway on foliage!
+    this.materials.biolumLeaf = new CustomShaderMaterial({
+      baseMaterial: THREE.MeshStandardMaterial,
       color: 0x1c4532,
       emissive: 0x1d4ed8,
       emissiveIntensity: 0.28,
       roughness: 0.64,
       metalness: 0.06,
       side: THREE.DoubleSide,
+      uniforms: { uTime: this.csmTimeUniform },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        void main() {
+          vec3 swayPos = position;
+          float wind = sin(uTime * 1.35 + position.x * 0.6 + position.z * 0.45) * 0.24;
+          swayPos.x += wind;
+          swayPos.z += wind * 0.55;
+          csm_Position = swayPos;
+        }
+      `,
     });
 
     this.materials.luminousBark = new THREE.MeshStandardMaterial({

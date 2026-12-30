@@ -42,6 +42,78 @@ function mulberry32(seed) {
 }
 
 /**
+ * Converts a grayscale height <canvas> into a tangent-space normal map CanvasTexture
+ * via Sobel gradient filtering (100% procedural, zero external network assets).
+ */
+function heightCanvasToNormalTexture(heightCanvas, strength = 2.4, repeat = [1, 1], anisotropy = 8) {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const srcCtx = heightCanvas.getContext('2d');
+  const src = srcCtx.getImageData(0, 0, w, h).data;
+
+  const { canvas, ctx } = createCanvas(w);
+  const dst = ctx.createImageData(w, h);
+
+  const sample = (x, y) => {
+    const cx = ((x % w) + w) % w;
+    const cy = ((y % h) + h) % h;
+    return src[(cy * w + cx) * 4] / 255.0;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dz = 1.0;
+      const invLen = 1.0 / Math.hypot(dx, dy, dz);
+
+      const idx = (y * w + x) * 4;
+      dst.data[idx] = Math.floor((-dx * invLen * 0.5 + 0.5) * 255);
+      dst.data[idx + 1] = Math.floor((-dy * invLen * 0.5 + 0.5) * 255);
+      dst.data[idx + 2] = Math.floor((dz * invLen * 0.5 + 0.5) * 255);
+      dst.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(dst, 0, 0);
+  return finalizeTexture(canvas, { isColor: false, repeat, anisotropy });
+}
+
+/**
+ * Shared seamless procedural water normal texture for Three.js Water addon
+ */
+export function buildWaterNormalTexture(size = 256) {
+  const { canvas, ctx } = createCanvas(size);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const nx = Math.sin(u * 3 + v * 2) * 0.35 + Math.cos(u * 7 - v * 5) * 0.2 + Math.sin(u * 13 + v * 9) * 0.08;
+      const ny = Math.cos(v * 4 + u * 2) * 0.35 + Math.sin(v * 6 + u * 5) * 0.2 + Math.cos(v * 11 - u * 8) * 0.08;
+      const i = (y * size + x) * 4;
+      img.data[i] = Math.floor((nx * 0.5 + 0.5) * 255);
+      img.data[i + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
+      img.data[i + 2] = 235;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/**
  * Generates Royal Ivory Enamel (#F8F6F0) with subtle ceramic panel lines & pearl grain
  */
 function buildIvoryEnamelMaps(repeat = [2, 2]) {
@@ -279,7 +351,7 @@ function buildTempleStoneMaps(repeat = [3, 3], gilded = false) {
 
   return {
     map: finalizeTexture(alb.canvas, { isColor: true, repeat }),
-    bumpMap: finalizeTexture(bmp.canvas, { isColor: false, repeat }),
+    normalMap: heightCanvasToNormalTexture(bmp.canvas, 2.6, repeat),
     roughnessMap: finalizeTexture(rgh.canvas, { isColor: false, repeat }),
   };
 }
@@ -615,6 +687,349 @@ function buildRoyalFabricMaps(repeat = [2, 2]) {
   };
 }
 
+/**
+ * Generates grounded veined Ivory Marble for Golden Kingdom citadel & GOD Temple
+ * (Slightly warmed cream so ACESFilmic 0.85 stays crisp with zero whiteout glare)
+ */
+function buildIvoryMarbleMaps(repeat = [2, 2]) {
+  const size = 512;
+  const rng = mulberry32(1101);
+  const alb = createCanvas(size);
+  const hgt = createCanvas(size);
+  const rgh = createCanvas(size);
+
+  alb.ctx.fillStyle = '#C9C0AE';
+  alb.ctx.fillRect(0, 0, size, size);
+  hgt.ctx.fillStyle = '#929292';
+  hgt.ctx.fillRect(0, 0, size, size);
+  rgh.ctx.fillStyle = '#707070';
+  rgh.ctx.fillRect(0, 0, size, size);
+
+  // Subtle flowing marble mineral veins
+  for (let i = 0; i < 65; i++) {
+    let vx = rng() * size;
+    let vy = rng() * size;
+    const isLight = rng() > 0.45;
+    alb.ctx.strokeStyle = isLight ? 'rgba(232,224,208,0.26)' : 'rgba(130,118,98,0.26)';
+    alb.ctx.lineWidth = 0.8 + rng() * 2.6;
+    hgt.ctx.strokeStyle = isLight ? 'rgba(165,165,165,0.2)' : 'rgba(105,105,105,0.25)';
+    hgt.ctx.lineWidth = 1.4;
+    for (const ctx of [alb.ctx, hgt.ctx]) {
+      ctx.beginPath();
+      ctx.moveTo(vx, vy);
+    }
+    for (let s = 0; s < 14; s++) {
+      vx += (rng() - 0.5) * 72;
+      vy += (rng() - 0.5) * 48;
+      alb.ctx.lineTo(vx, vy);
+      hgt.ctx.lineTo(vx, vy);
+    }
+    alb.ctx.stroke();
+    hgt.ctx.stroke();
+  }
+
+  // Dressed marble ashlar tile seams with hairline gold accent
+  for (let r = 0; r < 4; r++) {
+    const y = (r * size) / 4;
+    const off = (r % 2) * 128;
+    alb.ctx.fillStyle = 'rgba(110,98,80,0.48)';
+    alb.ctx.fillRect(0, y, size, 4);
+    hgt.ctx.fillStyle = '#404040';
+    hgt.ctx.fillRect(0, y, size, 5);
+    rgh.ctx.fillStyle = '#c8c8c8';
+    rgh.ctx.fillRect(0, y, size, 5);
+    for (let c = 0; c < 2; c++) {
+      const x = (c * 256 + off) % size;
+      alb.ctx.fillRect(x, y, 4, 128);
+      hgt.ctx.fillRect(x, y, 5, 128);
+      rgh.ctx.fillRect(x, y, 5, 128);
+    }
+  }
+
+  return {
+    map: finalizeTexture(alb.canvas, { isColor: true, repeat }),
+    normalMap: heightCanvasToNormalTexture(hgt.canvas, 2.2, repeat),
+    roughnessMap: finalizeTexture(rgh.canvas, { isColor: false, repeat }),
+  };
+}
+
+/**
+ * Generates Royal Cobblestone Roads & Courtyard with subtle burnished-gold border trim
+ */
+function buildCobblestoneGoldMaps(repeat = [6, 6]) {
+  const size = 512;
+  const rng = mulberry32(1202);
+  const alb = createCanvas(size);
+  const hgt = createCanvas(size);
+  const rgh = createCanvas(size);
+
+  alb.ctx.fillStyle = '#3c3730';
+  alb.ctx.fillRect(0, 0, size, size);
+  hgt.ctx.fillStyle = '#242424';
+  hgt.ctx.fillRect(0, 0, size, size);
+  rgh.ctx.fillStyle = '#e0e0e0';
+  rgh.ctx.fillRect(0, 0, size, size);
+
+  const rows = 8;
+  const rowH = size / rows;
+  for (let r = 0; r < rows; r++) {
+    const cols = 6;
+    const colW = size / cols;
+    const shift = (r % 2) * (colW * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + shift + 3;
+      const y = r * rowH + 3;
+      const w = colW - 6;
+      const h = rowH - 6;
+      const shade = 86 + Math.floor(rng() * 38);
+      const warm = 8 + Math.floor(rng() * 14);
+      alb.ctx.fillStyle = `rgb(${shade + warm},${shade + 4},${shade - 6})`;
+      alb.ctx.beginPath();
+      alb.ctx.roundRect(x, y, w, h, 8);
+      alb.ctx.fill();
+
+      // Subtle stone grain
+      const bv = 135 + Math.floor(rng() * 68);
+      hgt.ctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      hgt.ctx.beginPath();
+      hgt.ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 8);
+      hgt.ctx.fill();
+
+      const rv = 150 + Math.floor(rng() * 60);
+      rgh.ctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rgh.ctx.fillRect(x, y, w, h);
+    }
+  }
+
+  // Subtle inlaid royal gold divider strips
+  for (const gy of [0, 256]) {
+    alb.ctx.fillStyle = 'rgba(184,136,48,0.68)';
+    alb.ctx.fillRect(0, gy, size, 6);
+    hgt.ctx.fillStyle = '#ececec';
+    hgt.ctx.fillRect(0, gy, size, 6);
+    rgh.ctx.fillStyle = '#505050';
+    rgh.ctx.fillRect(0, gy, size, 6);
+  }
+
+  return {
+    map: finalizeTexture(alb.canvas, { isColor: true, repeat }),
+    normalMap: heightCanvasToNormalTexture(hgt.canvas, 3.0, repeat),
+    roughnessMap: finalizeTexture(rgh.canvas, { isColor: false, repeat }),
+  };
+}
+
+/**
+ * Generates furrowed ancient tree bark PBR maps for Sacred Lands Luminous Forest
+ */
+function buildTreeBarkMaps(repeat = [2, 4]) {
+  const size = 512;
+  const rng = mulberry32(1303);
+  const alb = createCanvas(size);
+  const hgt = createCanvas(size);
+  const rgh = createCanvas(size);
+
+  alb.ctx.fillStyle = '#3c342e';
+  alb.ctx.fillRect(0, 0, size, size);
+  hgt.ctx.fillStyle = '#505050';
+  hgt.ctx.fillRect(0, 0, size, size);
+  rgh.ctx.fillStyle = '#dcdcdc';
+  rgh.ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 420; i++) {
+    const x = rng() * size;
+    const w = 3 + rng() * 14;
+    const y0 = rng() * size;
+    const h = 45 + rng() * 170;
+    const dark = rng() > 0.45;
+    const tone = dark ? 44 + Math.floor(rng() * 24) : 78 + Math.floor(rng() * 26);
+    alb.ctx.fillStyle = `rgb(${tone + 6},${tone},${tone - 4})`;
+    alb.ctx.fillRect(x, y0, w, h);
+
+    const hv = dark ? 40 + Math.floor(rng() * 35) : 145 + Math.floor(rng() * 75);
+    hgt.ctx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hgt.ctx.fillRect(x, y0, w, h);
+
+    if (rng() > 0.94) {
+      // Faint emerald-moss bark patch
+      alb.ctx.fillStyle = 'rgba(38,94,68,0.42)';
+      alb.ctx.fillRect(x, y0, w * 1.3, h * 0.35);
+    }
+  }
+
+  return {
+    map: finalizeTexture(alb.canvas, { isColor: true, repeat }),
+    normalMap: heightCanvasToNormalTexture(hgt.canvas, 3.4, repeat),
+    roughnessMap: finalizeTexture(rgh.canvas, { isColor: false, repeat }),
+  };
+}
+
+/**
+ * Generates glazed royal sapphire-blue roof tiles with subtle gold rim trim
+ */
+function buildSapphireRoofMaps(repeat = [3, 3]) {
+  const size = 512;
+  const rng = mulberry32(1404);
+  const alb = createCanvas(size);
+  const hgt = createCanvas(size);
+  const rgh = createCanvas(size);
+
+  alb.ctx.fillStyle = '#122952';
+  alb.ctx.fillRect(0, 0, size, size);
+  hgt.ctx.fillStyle = '#303030';
+  hgt.ctx.fillRect(0, 0, size, size);
+  rgh.ctx.fillStyle = '#606060';
+  rgh.ctx.fillRect(0, 0, size, size);
+
+  const rows = 10;
+  const rh = size / rows;
+  const cols = 8;
+  const cw = size / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (cw * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const cx = c * cw + off + cw * 0.5;
+      const cy = r * rh;
+      const blue = 88 + Math.floor(rng() * 44);
+      alb.ctx.fillStyle = `rgb(${22 + Math.floor(rng() * 14)},${46 + Math.floor(rng() * 20)},${blue})`;
+      alb.ctx.beginPath();
+      alb.ctx.arc(cx, cy, cw * 0.52, 0, Math.PI, false);
+      alb.ctx.lineTo(cx - cw * 0.52, cy - rh * 0.35);
+      alb.ctx.lineTo(cx + cw * 0.52, cy - rh * 0.35);
+      alb.ctx.closePath();
+      alb.ctx.fill();
+      alb.ctx.strokeStyle = 'rgba(184,136,48,0.45)';
+      alb.ctx.lineWidth = 2;
+      alb.ctx.stroke();
+
+      hgt.ctx.fillStyle = `rgb(${155 + Math.floor(rng() * 55)},${155 + Math.floor(rng() * 55)},${155 + Math.floor(rng() * 55)})`;
+      hgt.ctx.beginPath();
+      hgt.ctx.arc(cx, cy, cw * 0.48, 0, Math.PI, false);
+      hgt.ctx.fill();
+
+      rgh.ctx.fillStyle = `rgb(${75 + Math.floor(rng() * 30)},${75 + Math.floor(rng() * 30)},${75 + Math.floor(rng() * 30)})`;
+      rgh.ctx.beginPath();
+      rgh.ctx.arc(cx, cy, cw * 0.48, 0, Math.PI, false);
+      rgh.ctx.fill();
+    }
+  }
+
+  return {
+    map: finalizeTexture(alb.canvas, { isColor: true, repeat }),
+    normalMap: heightCanvasToNormalTexture(hgt.canvas, 2.8, repeat),
+    roughnessMap: finalizeTexture(rgh.canvas, { isColor: false, repeat }),
+  };
+}
+
+/**
+ * Generates Royal Sapphire-and-Gold Heraldic Banner texture (pinned at top)
+ */
+function buildRoyalBannerTexture() {
+  const { canvas, ctx } = createCanvas(256);
+  const w = 256, h = 512;
+  canvas.width = w; canvas.height = h;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#163168');
+  grad.addColorStop(0.55, '#1D3F82');
+  grad.addColorStop(1, '#102145');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Woven cloth grain
+  for (let y = 0; y < h; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  // Ornate gold double-borders
+  ctx.strokeStyle = '#D4A446';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, w - 28, h - 28);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(28, 28, w - 56, h - 56);
+
+  // Royal Golden Sun-and-Sword crest
+  ctx.save();
+  ctx.translate(w / 2, h * 0.42);
+  ctx.fillStyle = '#D4A446';
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const r = i % 2 === 0 ? 64 : 34;
+    const px = Math.cos(a) * r, py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Sapphire inner diamond
+  ctx.fillStyle = '#3B82F6';
+  ctx.beginPath();
+  ctx.moveTo(0, -30); ctx.lineTo(20, 0); ctx.lineTo(0, 30); ctx.lineTo(-20, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Stylized sword silhouette
+  ctx.fillStyle = '#E8DFC8';
+  ctx.fillRect(-4, -90, 8, 178);
+  ctx.fillStyle = '#D4A446';
+  ctx.fillRect(-26, -18, 52, 8);
+  ctx.restore();
+
+  // Gold fringe at bottom hem
+  for (let x = 0; x < w; x += 10) {
+    ctx.fillStyle = '#D4A446';
+    ctx.fillRect(x, h - 24, 6, 24);
+  }
+
+  return finalizeTexture(canvas, { isColor: true, repeat: [1, 1] });
+}
+
+/**
+ * Generates dark scorched volcanic ash & obsidian rock PBR sets
+ */
+function buildRockNormalMaps(baseHex, streakHex, seed, repeat = [3, 3]) {
+  const size = 512;
+  const rng = mulberry32(seed);
+  const alb = createCanvas(size);
+  const hgt = createCanvas(size);
+  const rgh = createCanvas(size);
+
+  alb.ctx.fillStyle = baseHex;
+  alb.ctx.fillRect(0, 0, size, size);
+  hgt.ctx.fillStyle = '#7c7c7c';
+  hgt.ctx.fillRect(0, 0, size, size);
+  rgh.ctx.fillStyle = '#c8c8c8';
+  rgh.ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 1600; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const w = 6 + rng() * 34;
+    const h = 4 + rng() * 20;
+    alb.ctx.fillStyle = streakHex;
+    alb.ctx.globalAlpha = 0.08 + rng() * 0.22;
+    alb.ctx.fillRect(x, y, w, h);
+    const hv = 65 + Math.floor(rng() * 145);
+    hgt.ctx.globalAlpha = 0.32;
+    hgt.ctx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hgt.ctx.fillRect(x, y, w, h);
+    const rv = 150 + Math.floor(rng() * 85);
+    rgh.ctx.globalAlpha = 0.25;
+    rgh.ctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rgh.ctx.fillRect(x, y, w, h);
+  }
+  alb.ctx.globalAlpha = 1;
+  hgt.ctx.globalAlpha = 1;
+  rgh.ctx.globalAlpha = 1;
+
+  return {
+    map: finalizeTexture(alb.canvas, { isColor: true, repeat }),
+    normalMap: heightCanvasToNormalTexture(hgt.canvas, 3.0, repeat),
+    roughnessMap: finalizeTexture(rgh.canvas, { isColor: false, repeat }),
+  };
+}
+
 export class PBRMaterialLibrary {
   constructor() {
     this.timeUniforms = [];
@@ -703,21 +1118,51 @@ export class PBRMaterialLibrary {
     const templeStoneMaps = buildTempleStoneMaps([2, 3], false);
     this.materials.templeStone = new THREE.MeshStandardMaterial({
       ...templeStoneMaps,
-      color: 0x7a7365,
+      color: 0x867e6e,
       roughness: 0.88,
       metalness: 0.04,
-      bumpScale: 0.11,
+      normalScale: new THREE.Vector2(0.85, 0.85),
       envMapIntensity: 0.25,
     });
 
     const citadelStoneMaps = buildTempleStoneMaps([4, 2], true);
     this.materials.citadelMasonry = new THREE.MeshStandardMaterial({
       ...citadelStoneMaps,
-      color: 0x4b463f,
+      color: 0x625c52,
       roughness: 0.78,
       metalness: 0.12,
-      bumpScale: 0.1,
+      normalScale: new THREE.Vector2(0.9, 0.9),
       envMapIntensity: 0.3,
+    });
+
+    const ivoryMarbleMaps = buildIvoryMarbleMaps([2, 2]);
+    this.materials.ivoryMarble = new THREE.MeshStandardMaterial({
+      ...ivoryMarbleMaps,
+      color: 0xd0c7b4, // Rich warm marble — pops strongly without whiteout glare
+      roughness: 0.44,
+      metalness: 0.08,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      envMapIntensity: 0.38,
+    });
+
+    const cobbleMaps = buildCobblestoneGoldMaps([8, 8]);
+    this.materials.cobblestoneGold = new THREE.MeshStandardMaterial({
+      ...cobbleMaps,
+      color: 0x8d8576,
+      roughness: 0.82,
+      metalness: 0.08,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      envMapIntensity: 0.25,
+    });
+
+    const sapphireRoofMaps = buildSapphireRoofMaps([3, 3]);
+    this.materials.sapphireRoof = new THREE.MeshStandardMaterial({
+      ...sapphireRoofMaps,
+      color: 0x1d478f,
+      roughness: 0.34,
+      metalness: 0.36,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      envMapIntensity: 0.65,
     });
 
     const floorMaps = buildRunicFloorMaps();
@@ -782,34 +1227,146 @@ export class PBRMaterialLibrary {
       envMapIntensity: 0.2,
     });
 
-    // CustomShaderMaterial extending MeshStandardMaterial: organic wind sway on foliage!
-    this.materials.biolumLeaf = new CustomShaderMaterial({
+    // Animated Royal Sapphire-and-Gold Heraldic Banner (CSM wind sway pinned at top edge)
+    const bannerTex = buildRoyalBannerTexture();
+    this.materials.royalBanner = new CustomShaderMaterial({
       baseMaterial: THREE.MeshStandardMaterial,
-      color: 0x1c4532,
-      emissive: 0x1d4ed8,
-      emissiveIntensity: 0.28,
-      roughness: 0.64,
-      metalness: 0.06,
+      map: bannerTex,
+      roughness: 0.72,
+      metalness: 0.12,
       side: THREE.DoubleSide,
+      envMapIntensity: 0.25,
       uniforms: { uTime: this.csmTimeUniform },
       vertexShader: /* glsl */ `
         uniform float uTime;
         void main() {
-          vec3 swayPos = position;
-          float wind = sin(uTime * 1.35 + position.x * 0.6 + position.z * 0.45) * 0.24;
-          swayPos.x += wind;
-          swayPos.z += wind * 0.55;
-          csm_Position = swayPos;
+          vec3 p = position;
+          float droop = clamp(1.0 - uv.y, 0.0, 1.0);
+          float phase = 0.0;
+          #ifdef USE_INSTANCING
+            phase = instanceMatrix[3].x * 0.17 + instanceMatrix[3].z * 0.13;
+          #endif
+          float gust = sin(uTime * 2.4 + uv.y * 5.0 + phase) * 0.42
+                     + sin(uTime * 4.1 + uv.x * 3.0 + phase) * 0.14;
+          p.z += gust * droop * droop;
+          p.x += cos(uTime * 1.6 + uv.y * 3.0 + phase) * 0.12 * droop;
+          csm_Position = p;
         }
       `,
     });
 
+    // CustomShaderMaterial extending MeshStandardMaterial: organic foliage wind sway + sapphire-teal rim glow!
+    this.materials.biolumLeaf = new CustomShaderMaterial({
+      baseMaterial: THREE.MeshStandardMaterial,
+      color: 0x164a3b,
+      roughness: 0.66,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.22,
+      uniforms: { uTime: this.csmTimeUniform },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec3 vLeafNrm;
+        varying vec3 vLeafView;
+        varying float vLeafTip;
+        void main() {
+          vec3 swayPos = position;
+          float phase = 0.0;
+          #ifdef USE_INSTANCING
+            phase = instanceMatrix[3].x * 0.07 + instanceMatrix[3].z * 0.09;
+          #endif
+          float wind = sin(uTime * 1.45 + position.x * 0.7 + position.z * 0.55 + phase) * 0.26;
+          swayPos.x += wind;
+          swayPos.z += wind * 0.55;
+          swayPos.y += cos(uTime * 1.15 + phase + position.x * 0.4) * 0.09;
+          csm_Position = swayPos;
+
+          vLeafTip = clamp(length(position.xz) * 0.28, 0.0, 1.0);
+          vec4 localPos = vec4(swayPos, 1.0);
+          vec3 localNrm = normal;
+          #ifdef USE_INSTANCING
+            localPos = instanceMatrix * localPos;
+            localNrm = mat3(instanceMatrix) * localNrm;
+          #endif
+          vec4 mvPos = modelViewMatrix * localPos;
+          vLeafView = normalize(-mvPos.xyz);
+          vLeafNrm = normalize(normalMatrix * localNrm);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vLeafNrm;
+        varying vec3 vLeafView;
+        varying float vLeafTip;
+        void main() {
+          float rim = pow(1.0 - abs(dot(normalize(vLeafNrm), normalize(vLeafView))), 2.2);
+          vec3 tealSapphire = mix(vec3(0.06, 0.42, 0.52), vec3(0.18, 0.54, 0.96), vLeafTip);
+          csm_Emissive = tealSapphire * (0.14 + rim * 0.42 + vLeafTip * 0.16);
+        }
+      `,
+    });
+
+    // Soft blossom foliage for Queen Elara's Sanctuary flowering trees
+    this.materials.blossomLeaf = new THREE.MeshStandardMaterial({
+      color: 0xb9c9de,
+      emissive: 0x1e40af,
+      emissiveIntensity: 0.18,
+      roughness: 0.68,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.22,
+    });
+
+    const barkMaps = buildTreeBarkMaps([1, 3]);
     this.materials.luminousBark = new THREE.MeshStandardMaterial({
-      ...buildTempleStoneMaps([1, 3], false),
-      color: 0x4b4a52,
+      ...barkMaps,
+      color: 0x564c44,
+      roughness: 0.92,
+      metalness: 0.03,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      envMapIntensity: 0.18,
+    });
+    this.materials.treeBark = this.materials.luminousBark;
+
+    const ashMaps = buildRockNormalMaps('#34302e', '#1c1918', 1505, [3, 3]);
+    this.materials.ashRock = new THREE.MeshStandardMaterial({
+      ...ashMaps,
       roughness: 0.9,
       metalness: 0.05,
-      bumpScale: 0.1,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      envMapIntensity: 0.2,
+    });
+
+    const obsRockMaps = buildRockNormalMaps('#22242c', '#4a4e5c', 1606, [2, 2]);
+    this.materials.obsidianRock = new THREE.MeshStandardMaterial({
+      ...obsRockMaps,
+      roughness: 0.72,
+      metalness: 0.18,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      envMapIntensity: 0.28,
+    });
+
+    this.materials.marketClothBlue = new THREE.MeshStandardMaterial({
+      ...fabricMaps,
+      color: 0x244885,
+      roughness: 0.82,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    this.materials.marketClothCrimson = new THREE.MeshStandardMaterial({
+      ...fabricMaps,
+      color: 0x7b2d32,
+      roughness: 0.84,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    const timberMaps = buildTreeBarkMaps([2, 2]);
+    this.materials.warmTimber = new THREE.MeshStandardMaterial({
+      ...timberMaps,
+      color: 0x6b4c30,
+      roughness: 0.86,
+      metalness: 0.04,
+      normalScale: new THREE.Vector2(0.8, 0.8),
     });
 
     this.materials.darkBronze = new THREE.MeshStandardMaterial({
@@ -818,6 +1375,13 @@ export class PBRMaterialLibrary {
       metalness: 0.78,
       roughness: 0.42,
       bumpScale: 0.04,
+    });
+    this.materials.darkIron = new THREE.MeshStandardMaterial({
+      ...obsRockMaps,
+      color: 0x3b3f47,
+      metalness: 0.82,
+      roughness: 0.38,
+      normalScale: new THREE.Vector2(0.5, 0.5),
     });
   }
 

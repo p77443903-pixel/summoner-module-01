@@ -63,6 +63,13 @@ export class MercenarySquad {
 
   syncWithWorldState(worldState, captainPos) {
     const living = worldState.getLivingMercs();
+    if (living.length === this.actors.size) {
+      let same = true;
+      for (let i = 0; i < living.length; i++) {
+        if (!this.actors.has(living[i].id)) { same = false; break; }
+      }
+      if (same) return;
+    }
     const ids = new Set(living.map((m) => m.id));
 
     for (const m of living) {
@@ -83,8 +90,9 @@ export class MercenarySquad {
     }
   }
 
-  update(dt, worldState, captainPos, captainYaw, wardStones = []) {
+  update(dt, worldState, captainPos, captainYaw, wardStones = [], collisionWorld = null) {
     this.syncWithWorldState(worldState, captainPos);
+    if (this.actors.size === 0) return;
     const cmd = worldState.mercCommand;
     let idx = 0;
 
@@ -99,11 +107,9 @@ export class MercenarySquad {
       } else {
         actor.holdPos = null;
         if (cmd === 'Retreat') {
-          // Pull back safely toward Golden Kingdom royal courtyard
           tx = -35 + (idx - 1) * 4.5;
           tz = 0 + idx * 3.0;
         } else if (cmd === 'Attack') {
-          // Advance on nearest alive Demon Outpost ward-stone, else vanguard front!
           const liveStone = wardStones.find((w) => w.alive);
           if (liveStone) {
             tx = liveStone.pos.x - 3.5;
@@ -113,7 +119,6 @@ export class MercenarySquad {
             tz = captainPos.z + Math.cos(captainYaw) * 4.5;
           }
         } else {
-          // 'Follow' tactical rear escort
           const ang = captainYaw + Math.PI + (idx - 0.5) * 0.65;
           tx = captainPos.x + Math.sin(ang) * 4.2;
           tz = captainPos.z + Math.cos(ang) * 4.2;
@@ -130,6 +135,7 @@ export class MercenarySquad {
         actor.root.rotation.y = Math.atan2(dx, dz);
       }
       actor.pos.y = getTerrainHeight(actor.pos.x, actor.pos.z);
+      if (collisionWorld) collisionWorld.resolveCapsuleXZ(actor.pos, 0.36, 1.75);
       actor.root.position.copy(actor.pos);
       idx++;
     }

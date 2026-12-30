@@ -116,7 +116,7 @@ export class EnginePipeline {
     );
     this.keyLight.shadow.camera.near = 10;
     this.keyLight.shadow.camera.far = 360;
-    const d = 75;
+    const d = 48;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
@@ -211,21 +211,25 @@ export class EnginePipeline {
     const alpha = Math.min(1, dt * 1.9);
     const t = this.targetBiome;
 
-    this.scene.fog.color.lerp(new THREE.Color(t.fogColor), alpha);
+    if (!this._cTmp) {
+      this._cTmp = new THREE.Color();
+      this._vTmp = new THREE.Vector3();
+    }
+    this.scene.fog.color.lerp(this._cTmp.set(t.fogColor), alpha);
     this.scene.fog.density += (t.fogDensity - this.scene.fog.density) * alpha;
 
-    this.keyLight.color.lerp(new THREE.Color(t.sunColor), alpha);
+    this.keyLight.color.lerp(this._cTmp.set(t.sunColor), alpha);
     this.keyLight.intensity += (t.sunIntensity - this.keyLight.intensity) * alpha;
-    this.keyLight.position.lerp(new THREE.Vector3(...t.sunPos), alpha);
+    this.keyLight.position.lerp(this._vTmp.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]), alpha);
 
-    this.fillLight.color.lerp(new THREE.Color(t.fillColor), alpha);
+    this.fillLight.color.lerp(this._cTmp.set(t.fillColor), alpha);
     this.fillLight.intensity += (t.fillIntensity - this.fillLight.intensity) * alpha;
 
-    this.rimLight.color.lerp(new THREE.Color(t.rimColor), alpha);
+    this.rimLight.color.lerp(this._cTmp.set(t.rimColor), alpha);
     this.rimLight.intensity += (t.rimIntensity - this.rimLight.intensity) * alpha;
 
-    this.hemiLight.color.lerp(new THREE.Color(t.hemiSky), alpha);
-    this.hemiLight.groundColor.lerp(new THREE.Color(t.hemiGround), alpha);
+    this.hemiLight.color.lerp(this._cTmp.set(t.hemiSky), alpha);
+    this.hemiLight.groundColor.lerp(this._cTmp.set(t.hemiGround), alpha);
     this.hemiLight.intensity += (t.hemiIntensity - this.hemiLight.intensity) * alpha;
 
     this.renderer.toneMappingExposure += (t.exposure - this.renderer.toneMappingExposure) * alpha;
@@ -239,7 +243,7 @@ export class EnginePipeline {
       const targetRay = isDemon ? 3.8 : isAshen ? 2.4 : 1.55;
       u.turbidity.value += (targetTurb - u.turbidity.value) * alpha;
       u.rayleigh.value += (targetRay - u.rayleigh.value) * alpha;
-      const targetSun = new THREE.Vector3(...t.sunPos).normalize();
+      const targetSun = this._vTmp.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
       if (isDemon) targetSun.y = Math.max(0.04, targetSun.y * 0.25);
       else if (isAshen) targetSun.y = Math.max(0.12, targetSun.y * 0.45);
       u.sunPosition.value.lerp(targetSun, alpha).normalize();
@@ -256,6 +260,8 @@ export class EnginePipeline {
   }
 
   render() {
+    this.renderer.info.autoReset = false;
+    this.renderer.info.reset();
     this.composer.render();
   }
 

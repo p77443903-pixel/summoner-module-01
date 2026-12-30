@@ -5,10 +5,19 @@ import { buildBossRig } from './BossRigFactory.js';
 import { getTerrainHeight } from '../world/WorldTerrain.js';
 
 /**
- * SUMMONER — Module 01: Combat Manager — All 16 Enemies, 3 Guardian Bosses & 4-Phase Final Demon Lord
- * Implements role-based AI, telegraphed ground warning decals, parry stagger,
- * Soul Watcher Alarm Gong, Final Divine Covenant core-break climax & Victory state.
+ * SUMMONER — Module 01: Aggressive Action-RPG Combat Manager (Pass C Upgrade)
+ *  - Full Enemy & Boss Finite State Machine:
+ *    PATROL -> AGGRO (range + BVH LOS) -> CHASE/FLANK (neighbor separation)
+ *    -> TELEGRAPH (0.6s-1.2s wind-up + pooled circle/cone/line ground decals + warning SFX)
+ *    -> ATTACK (active hitbox / projectiles) -> RECOVERY / STAGGER (2.5s kneel punish window)
+ *    -> REPOSITION -> DYING (death dissolve)
+ *  - All 3 Guardian Bosses + 4-Phase Final Demon Lord (unfurling Phase 4 wings!)
+ *  - Pooled telegraph decals & projectiles + distance-cull AI sleep (> 75u) + zero-GC vectors
+ *  - Hit-flash, knockback, 40ms hit-stop + micro camera shake juice callbacks!
  */
+
+const TELEGRAPH_POOL_SIZE = 14;
+const PROJECTILE_POOL_SIZE = 18;
 
 export class CombatManager {
   constructor(scene, materialLib, charMat, fortress, vfx, sfx, bossUi, callbacks = {}) {
@@ -24,17 +33,139 @@ export class CombatManager {
     this.enemies = [];
     this.bosses = [];
     this.telegraphs = [];
+    this.projectiles = [];
     this.bossesDefeatedCount = 0;
     this.finalLordDefeated = false;
     this.victoryTriggered = false;
 
-    this._telegraphGeo = new THREE.RingGeometry(0.1, 1.0, 28).rotateX(-Math.PI / 2);
+    // Pre-allocated scratch vectors (ZERO per-frame GC!)
+    this._dir = new THREE.Vector3();
+    this._sep = new THREE.Vector3();
+    this._dmgPos = new THREE.Vector3();
+    this._losOrigin = new THREE.Vector3();
+    this._losDir = new THREE.Vector3();
+
+    this._initTelegraphPool();
+    this._initProjectilePool();
     this._spawnAll16BestiaryUnits();
     this._spawnAll4Bosses();
   }
 
   _groundY(x, z) {
     return x >= 342 ? this.fortress.floorY : getTerrainHeight(x, z);
+  }
+
+  _initTelegraphPool() {
+    this._circleGeo = new THREE.CircleGeometry(1.0, 28).rotateX(-Math.PI / 2);
+    this._ringGeo = new THREE.RingGeometry(0.86, 1.0, 28).rotateX(-Math.PI / 2);
+    this._coneGeo = new THREE.CircleGeometry(1.0, 16, -0.52, 1.04).rotateX(-Math.PI / 2);
+    this._lineGeo = new THREE.PlaneGeometry(1.0, 1.0).rotateX(-Math.PI / 2);
+    this._lineGeo.translate(0, 0, 0.5);
+
+    this._telePool = [];
+    for (let i = 0; i < TELEGRAPH_POOL_SIZE; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const fillMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+      const rimMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false });
+
+      const circleFill = new THREE.Mesh(this._circleGeo, fillMat);
+      const circleRim = new THREE.Mesh(this._ringGeo, rimMat);
+      const coneMesh = new THREE.Mesh(this._coneGeo, fillMat);
+      const lineMesh = new THREE.Mesh(this._lineGeo, fillMat);
+      group.add(circleFill, circleRim, coneMesh, lineMesh);
+      this.scene.add(group);
+
+      this._telePool.push({
+        active: false, group, fillMat, rimMat, circleFill, circleRim, coneMesh, lineMesh,
+        shape: 'circle', age: 0, duration: 0.8, radius: 3, length: 6, width: 2,
+        yaw: 0, posX: 0, posY: 0, posZ: 0, onImpact: null,
+      });
+    }
+  }
+
+  _initProjectilePool() {
+    const geo = new THREE.OctahedronGeometry(0.32, 1);
+    for (let i = 0; i < PROJECTILE_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xa855f7, toneMapped: false });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.projectiles.push({
+        active: false, mesh, mat, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+        dmg: 30, life: 0, maxLife: 3.0, homing: false,
+      });
+    }
+  }
+
+  _spawnTelegraph(pos, { shape = 'circle', radius = 4.0, length = 10, width = 2.6, yaw = 0, duration = 0.85, color = 0xdc2626, onImpact = null }) {
+    for (let i = 0; i < this._telePool.length; i++) {
+      const tg = this._telePool[i];
+      if (tg.active) continue;
+      tg.active = true;
+      tg.shape = shape;
+      tg.age = 0;
+      tg.duration = duration;
+      tg.radius = radius;
+      tg.length = length;
+      tg.width = width;
+      tg.yaw = yaw;
+      tg.posX = pos.x;
+      tg.posY = pos.y + 0.14;
+      tg.posZ = pos.z;
+      tg.onImpact = onImpact;
+      tg.fillMat.color.setHex(color);
+      tg.rimMat.color.setHex(color);
+
+      tg.group.position.set(tg.posX, tg.posY, tg.posZ);
+      tg.group.rotation.set(0, yaw, 0);
+      tg.circleFill.visible = shape === 'circle';
+      tg.circleRim.visible = shape === 'circle';
+      tg.coneMesh.visible = shape === 'cone';
+      tg.lineMesh.visible = shape === 'line';
+
+      if (shape === 'circle') {
+        tg.circleFill.scale.setScalar(radius);
+        tg.circleRim.scale.setScalar(radius);
+      } else if (shape === 'cone') {
+        tg.coneMesh.scale.setScalar(radius);
+        tg.coneMesh.rotation.y = -Math.PI * 0.5;
+      } else if (shape === 'line') {
+        tg.lineMesh.scale.set(width, 1, length);
+      }
+      tg.group.visible = true;
+      this.telegraphs.push(tg);
+      return tg;
+    }
+    return null;
+  }
+
+  _spawnProjectile(origin, dir, speed, dmg, color = 0xa855f7, homing = false, maxLife = 3.2) {
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const pr = this.projectiles[i];
+      if (pr.active) continue;
+      pr.active = true;
+      pr.pos.copy(origin);
+      pr.pos.y += 1.4;
+      pr.vel.copy(dir).normalize().multiplyScalar(speed);
+      pr.dmg = dmg;
+      pr.life = 0;
+      pr.maxLife = maxLife;
+      pr.homing = homing;
+      pr.mat.color.setHex(color);
+      pr.mesh.position.copy(pr.pos);
+      pr.mesh.visible = true;
+      return pr;
+    }
+    return null;
+  }
+
+  _setHitFlash(refs, enabled) {
+    if (!refs?.origMats?.length) return;
+    for (let i = 0; i < refs.origMats.length; i++) {
+      const entry = refs.origMats[i];
+      entry.mesh.material = enabled ? refs.hitFlashMat : entry.mat;
+    }
   }
 
   _spawnEnemy(typeId, x, z) {
@@ -46,37 +177,29 @@ export class CombatManager {
     this.scene.add(mesh);
 
     const rec = {
-      typeId,
-      mesh,
-      refs: mesh.userData.refs,
+      typeId, mesh, refs: mesh.userData.refs,
       pos: new THREE.Vector3(x, y, z),
       home: new THREE.Vector3(x, y, z),
-      hp: spec.hp,
-      maxHp: spec.hp,
-      dmg: spec.dmg,
-      speed: spec.speed,
-      range: spec.range,
-      gold: spec.gold,
-      state: 'patrol',
-      attackCd: 1.0 + Math.random(),
-      staggerTimer: 0,
-      alarmFired: false,
-      blinkCd: 5.5,
-      alive: true,
-      hitFlash: 0,
+      knockVel: new THREE.Vector3(),
+      hp: spec.hp, maxHp: spec.hp, dmg: spec.dmg,
+      speed: spec.speed, range: spec.range, gold: spec.gold,
+      aiState: 'patrol', stateTimer: 0, attackCd: 0.9 + Math.random() * 1.1,
+      staggerTimer: 0, hitFlash: 0, flashed: false,
+      alarmFired: false, blinkCd: 5.5, flankSign: Math.random() > 0.5 ? 1 : -1,
+      alive: true, dying: false, dissolveT: 0, animPhase: Math.random() * 6.28,
     };
     this.enemies.push(rec);
     return rec;
   }
 
   _spawnAll16BestiaryUnits() {
-    // A. Sacred Lands — 4 Units (Figure 10)
+    // A. Sacred Lands — 4 Units
     this._spawnEnemy('corrupted_wolf', -325, 42);
     this._spawnEnemy('crystal_beetle', -245, 76);
     this._spawnEnemy('ancient_golem', -232, 92);
     this._spawnEnemy('fallen_guardian', -222, -98);
 
-    // B. Demon Army — 6 Units (Figure 11 — Ashen Frontier & Demon Territory)
+    // B. Demon Army — 6 Units (Ashen Frontier & Demon Territory)
     this._spawnEnemy('demon_soldier', 175, -6);
     this._spawnEnemy('demon_archer', 196, -58);
     this._spawnEnemy('demon_berserker', 208, 22);
@@ -84,12 +207,12 @@ export class CombatManager {
     this._spawnEnemy('demon_flyer', 194, 34);
     this._spawnEnemy('demon_beast', 286, -26);
 
-    // C. Demon Fortress Elites — 6 Units (Figure 12 — Inside 6-Zone Fortress X: 342..470)
+    // C. Demon Fortress Elites — 6 Units
     this._spawnEnemy('abyss_knight', 356, -4);
     this._spawnEnemy('soul_watcher', 360, 6);
-    this._spawnEnemy('executioner', 380, 16);
-    this._spawnEnemy('soul_witch', 380, -12);
-    this._spawnEnemy('shadow_stalker', 398, -18);
+    this._spawnEnemy('executioner', 376, 16);
+    this._spawnEnemy('soul_witch', 410, -10);
+    this._spawnEnemy('shadow_stalker', 396, -20);
     this._spawnEnemy('hellbeast', 416, 12);
   }
 
@@ -101,22 +224,14 @@ export class CombatManager {
     this.scene.add(mesh);
 
     const rec = {
-      id,
-      name: spec.name,
-      mesh,
-      refs: mesh.userData.refs,
+      id, name: spec.name, mesh, refs: mesh.userData.refs,
       pos: new THREE.Vector3(x, y, z),
-      hp: spec.maxHp,
-      maxHp: spec.maxHp,
-      dmg: spec.dmg || spec.baseDmg,
+      hp: spec.maxHp, maxHp: spec.maxHp, dmg: spec.dmg || spec.baseDmg,
       gold: spec.gold || spec.victoryGoldBonus || 1200,
-      phase: 1,
-      stagger: 0,
-      staggered: false,
-      staggerTimer: 0,
-      attackCd: 2.2,
-      alive: true,
-      hitFlash: 0,
+      phase: 1, stagger: 0, staggered: false, staggerTimer: 0,
+      aiState: 'idle', stateTimer: 0, attackCd: 1.8, patternIdx: 0,
+      dashVel: new THREE.Vector3(),
+      alive: true, dying: false, dissolveT: 0, hitFlash: 0, flashed: false,
       phaseFlags: { p2: false, p3: false, p4: false },
     };
     this.bosses.push(rec);
@@ -125,65 +240,56 @@ export class CombatManager {
 
   _spawnAll4Bosses() {
     this._spawnBoss('dreadMarshal', 386, 12);   // Zone 2: Bloodstone Courtyard
-    this._spawnBoss('soulMatriarch', 386, -17); // Zone 3: Soul Prison
-    this._spawnBoss('abyssalDragon', 416, -15); // Zone 4: Ritual Chamber
+    this._spawnBoss('abyssalDragon', 386, -17); // Zone 3: Spire Overlook
+    this._spawnBoss('soulMatriarch', 416, -15); // Zone 4: Ritual Chamber dais
     this._spawnBoss('finalDemonLord', 454, 0);  // Zone 6: Throne Hall (LOCKED Win Condition!)
-  }
-
-  _spawnTelegraph(pos, radius, duration, color, onImpact) {
-    // Sleek glowing outer rim + translucent pulsing inner fill (opacity: 0.25!)
-    const g = new THREE.Group();
-    g.position.set(pos.x, pos.y + 0.16, pos.z);
-    const rim = new THREE.Mesh(
-      new THREE.RingGeometry(0.88, 1.0, 32).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false })
-    );
-    const fill = new THREE.Mesh(
-      new THREE.CircleGeometry(0.88, 32).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
-    );
-    g.add(rim, fill);
-    g.scale.setScalar(radius);
-    this.scene.add(g);
-    this.telegraphs.push({ mesh: g, fillMat: fill.material, rimMat: rim.material, radius, age: 0, duration, onImpact });
   }
 
   playerAttackHit(origin, range, baseDmg, weaponMode, camera, isParryCounter = false) {
     let hitCount = 0;
 
-    // 1. Check regular 16 bestiary units
-    for (const e of this.enemies) {
-      if (!e.alive) continue;
-      if (origin.distanceTo(e.pos) > range + 1.2) continue;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.alive || e.dying) continue;
+      const dist = origin.distanceTo(e.pos);
+      if (dist > range + 1.2) continue;
 
       let dmg = baseDmg;
-      // Role weaknesses from PDF bestiary tables!
-      if (weaponMode === 'pistols' && (e.typeId === 'demon_flyer' || e.typeId === 'soul_watcher' || e.typeId === 'demon_mage')) {
-        dmg *= 1.65;
-      }
-      if (e.typeId === 'crystal_beetle' && weaponMode === 'sword' && !isParryCounter) {
-        dmg *= 0.65; // Frontal carapace deflection!
-      }
+      if (weaponMode === 'pistols' && (e.typeId === 'demon_flyer' || e.typeId === 'soul_watcher' || e.typeId === 'demon_mage')) dmg *= 1.65;
+      if (e.typeId === 'crystal_beetle' && weaponMode === 'sword' && !isParryCounter) dmg *= 0.65;
       if (e.staggerTimer > 0) dmg *= 1.5;
 
       e.hp -= dmg;
-      e.hitFlash = 0.18;
+      e.hitFlash = 0.1;
+      this._setHitFlash(e.refs, true);
+      e.flashed = true;
+
+      // Crisp knockback push away from Captain
+      this._dir.subVectors(e.pos, origin);
+      this._dir.y = 0;
+      if (this._dir.lengthSq() > 1e-4) {
+        this._dir.normalize().multiplyScalar(weaponMode === 'sword' ? (isParryCounter ? 9.5 : 5.2) : 2.6);
+        e.knockVel.copy(this._dir);
+      }
+
       hitCount++;
-      this.bossUi.spawnDamageNumber(e.pos, dmg, camera, dmg > baseDmg * 1.25);
+      this._dmgPos.copy(e.pos); this._dmgPos.y += 1.6;
+      this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, dmg > baseDmg * 1.25);
       this.sfx.playHitClang(false);
 
       if (e.hp <= 0) {
-        e.alive = false;
-        e.mesh.visible = false;
+        e.dying = true;
+        e.dissolveT = 0;
+        e.aiState = 'dying';
         this.vfx.spawnShockwaveRing(e.pos, 0xf5d68a, 2.8);
         this.callbacks.onEnemyKilled?.(e);
       }
     }
 
-    // 2. Check Guardian Bosses & Final Demon Lord
-    for (const b of this.bosses) {
-      if (!b.alive) continue;
-      if (origin.distanceTo(b.pos) > range + 3.2) continue;
+    for (let i = 0; i < this.bosses.length; i++) {
+      const b = this.bosses[i];
+      if (!b.alive || b.dying) continue;
+      if (origin.distanceTo(b.pos) > range + 3.4) continue;
 
       let dmg = baseDmg;
       if (weaponMode === 'pistols' && b.id === 'abyssalDragon') dmg *= 1.45;
@@ -194,61 +300,80 @@ export class CombatManager {
       if (b.staggered) dmg *= 1.5;
 
       b.hp -= dmg;
-      b.stagger = Math.min(100, b.stagger + (weaponMode === 'sword' ? 14 : 9));
-      if (b.stagger >= 100 && !b.staggered) {
-        b.staggered = true;
-        b.staggerTimer = 3.0;
-        b.stagger = 0;
-        this.callbacks.onToast?.(`${b.name.toUpperCase()} STAGGERED!`);
+      // Dual Pistols interrupt boss wind-ups for 2x bonus Stagger!
+      const isInterrupt = weaponMode === 'pistols' && b.aiState === 'telegraph';
+      const stGain = isInterrupt ? 22 : (weaponMode === 'sword' ? (isParryCounter ? 24 : 15) : 9);
+      if (!b.staggered) {
+        b.stagger = Math.min(100, b.stagger + stGain);
+        if (b.stagger >= 100) {
+          b.staggered = true;
+          b.staggerTimer = 2.5; // 2.5s kneel punish window!
+          b.aiState = 'stagger';
+          b.stagger = 0;
+          this.sfx.playWardGong();
+          this.callbacks.onHitJuice?.(true);
+          this.callbacks.onToast?.(`${b.name.toUpperCase()} STAGGERED · 2.5S PUNISH!`);
+        }
       }
-      b.hitFlash = 0.14;
+
+      b.hitFlash = 0.09;
+      this._setHitFlash(b.refs, true);
+      b.flashed = true;
       hitCount++;
-      this.bossUi.spawnDamageNumber(b.pos.clone().add(new THREE.Vector3(0, 3.2, 0)), dmg, camera, b.staggered);
+      this._dmgPos.copy(b.pos); this._dmgPos.y += 3.4;
+      this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, b.staggered || isInterrupt);
       this.sfx.playHitClang(true);
 
       this._evaluateBossPhases(b);
-
-      if (b.hp <= 0) {
-        this._killBoss(b);
-      }
+      if (b.hp <= 0) this._killBoss(b);
     }
 
+    if (hitCount > 0 && (isParryCounter || (weaponMode === 'sword' && baseDmg >= 120))) {
+      this.callbacks.onHitJuice?.(true);
+    }
     return hitCount;
   }
 
   _evaluateBossPhases(b) {
-    if (b.id !== 'finalDemonLord' || !b.alive) return;
+    if (b.id !== 'finalDemonLord' || !b.alive || b.dying) return;
     const ratio = b.hp / b.maxHp;
     const th = BALANCE_CONFIG.bosses.finalDemonLord.phaseThresholds;
 
     if (ratio <= th[1] && !b.phaseFlags.p2) {
-      b.phaseFlags.p2 = true;
-      b.phase = 2;
+      b.phaseFlags.p2 = true; b.phase = 2;
       this.sfx.playBossRoar();
-      this.callbacks.onToast?.('PHASE 2/4 · WRATH OF THE ABYSS — WATCHERS SUMMONED!');
+      this.callbacks.onHitJuice?.(true);
+      this.callbacks.onToast?.('PHASE 2/4 · WRATH OF THE ABYSS — MOLTEN ARMOR IGNITED!');
       this._spawnEnemy('abyss_knight', 444, -6);
       this._spawnEnemy('soul_watcher', 446, 6);
     }
     if (ratio <= th[2] && !b.phaseFlags.p3) {
-      b.phaseFlags.p3 = true;
-      b.phase = 3;
+      b.phaseFlags.p3 = true; b.phase = 3;
       this.sfx.playBossRoar();
       this.fortress.shatterThrone();
-      this.callbacks.onToast?.('PHASE 3/4 · THE FALLEN THRONE — SHATTERED COVER!');
+      this.callbacks.onHitJuice?.(true);
+      this.callbacks.onToast?.('PHASE 3/4 · THE FALLEN THRONE — ABYSSAL PILLARS!');
     }
     if (ratio <= th[3] && !b.phaseFlags.p4) {
-      b.phaseFlags.p4 = true;
-      b.phase = 4;
-      b.mesh.scale.setScalar(1.24);
+      b.phaseFlags.p4 = true; b.phase = 4;
+      // Unfurl massive demonic wings in True Demon Form!
+      if (b.refs.wingL && b.refs.wingR) {
+        b.refs.wingL.visible = true;
+        b.refs.wingR.visible = true;
+      }
+      b.mesh.scale.setScalar(1.22);
       this.sfx.playBossRoar();
-      this.callbacks.onToast?.('PHASE 4/4 · TRUE DEMON FORM — COVENANT OVERDRIVE READY!');
+      this.callbacks.onHitJuice?.(true);
+      this.callbacks.onToast?.('PHASE 4/4 · TRUE DEMON FORM — FINAL COVENANT READY!');
     }
   }
 
   _killBoss(b) {
-    b.alive = false;
+    if (b.dying) return;
+    b.dying = true;
+    b.dissolveT = 0;
+    b.aiState = 'dying';
     b.hp = 0;
-    b.mesh.visible = false;
     this.vfx.spawnDivinePowerBurst(b.pos);
 
     if (b.id === 'finalDemonLord') {
@@ -266,103 +391,168 @@ export class CombatManager {
   triggerFinalDivineCovenant(playerPos, camera) {
     const lord = this.bosses.find((b) => b.id === 'finalDemonLord');
     if (!lord || !lord.alive) return false;
-    // Blazing 4-player Covenant Overdrive shatters the Final Demon Lord's core!
     this.vfx.spawnDivinePowerBurst(playerPos);
     this.vfx.spawnDivinePowerBurst(lord.pos);
     this.sfx.playVictoryFanfare();
+    this.callbacks.onHitJuice?.(true);
     const dmg = BALANCE_CONFIG.covenant.finalCovenantCoreBreakDmg;
     lord.hp -= dmg;
-    this.bossUi.spawnDamageNumber(lord.pos.clone().add(new THREE.Vector3(0, 4.2, 0)), dmg, camera, true);
-    if (lord.hp <= 0) {
-      this._killBoss(lord);
-    }
+    this._dmgPos.copy(lord.pos); this._dmgPos.y += 4.2;
+    this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, true);
+    if (lord.hp <= 0) this._killBoss(lord);
     return true;
   }
 
   getActiveNearbyBoss(playerPos) {
     let best = null;
-    let bestD = 32;
-    for (const b of this.bosses) {
-      if (!b.alive) continue;
+    let bestD = 36;
+    for (let i = 0; i < this.bosses.length; i++) {
+      const b = this.bosses[i];
+      if (!b.alive || b.dying) continue;
       const d = playerPos.distanceTo(b.pos);
-      if (d < bestD) {
-        bestD = d;
-        best = b;
-      }
+      if (d < bestD) { bestD = d; best = b; }
     }
     return best;
   }
 
-  getBossColliders() {
-    return this.bosses.filter((b) => b.alive).map((b) => b.mesh);
+  getActiveTelegraphs() {
+    return this.telegraphs;
   }
 
-  update(dt, elapsedSec, playerPos, isGuarding, isParrying, camera) {
-    // 1. Tick active sleek translucent telegraph rings
+  _hasLineOfSight(from, to, collisionWorld) {
+    if (!collisionWorld) return true;
+    this._losOrigin.set(from.x, from.y + 1.4, from.z);
+    this._losDir.set(to.x - from.x, (to.y + 1.2) - (from.y + 1.4), to.z - from.z);
+    const dist = this._losDir.length();
+    if (dist < 1.5) return true;
+    this._losDir.divideScalar(dist);
+    const hitDist = collisionWorld.raycastFirstHitDistance(this._losOrigin, this._losDir, dist);
+    return hitDist < 0 || hitDist >= dist - 0.8;
+  }
+
+  update(dt, elapsedSec, playerPos, isGuarding, isParrying, camera, collisionWorld = null) {
+    // 1. Tick pooled telegraph ground decals (circle / cone / line)
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i];
       tg.age += dt;
       const k = Math.min(1, tg.age / tg.duration);
-      const pulse = 0.22 + 0.08 * Math.sin(elapsedSec * 16);
-      if (tg.fillMat) {
-        tg.fillMat.opacity = Math.min(0.28, pulse * (0.5 + k * 0.7));
-        tg.rimMat.opacity = 0.45 + k * 0.42;
-      }
+      tg.fillMat.opacity = Math.min(0.32, (0.14 + k * 0.22) * (0.85 + 0.15 * Math.sin(elapsedSec * 18)));
+      tg.rimMat.opacity = 0.48 + k * 0.46;
       if (k >= 1) {
         tg.onImpact?.();
-        this.scene.remove(tg.mesh);
-        tg.fillMat?.dispose();
-        tg.rimMat?.dispose();
+        tg.active = false;
+        tg.group.visible = false;
+        tg.onImpact = null;
         this.telegraphs.splice(i, 1);
       }
     }
 
-    // 2. Animate & run role-based AI for all 16 enemies
-    for (const e of this.enemies) {
+    // 2. Tick pooled enemy/boss projectiles
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const pr = this.projectiles[i];
+      if (!pr.active) continue;
+      pr.life += dt;
+      if (pr.homing) {
+        this._dir.subVectors(playerPos, pr.pos);
+        this._dir.y += 1.0;
+        const spd = pr.vel.length();
+        pr.vel.lerp(this._dir.normalize().multiplyScalar(spd), Math.min(1, dt * 2.2));
+      }
+      pr.pos.addScaledVector(pr.vel, dt);
+      pr.mesh.position.copy(pr.pos);
+      pr.mesh.rotation.y += dt * 7;
+
+      const hitPlayer = pr.pos.distanceToSquared(playerPos) < 2.2 * 2.2;
+      if (hitPlayer) {
+        const dmg = isParrying ? 0 : isGuarding ? Math.round(pr.dmg * 0.28) : pr.dmg;
+        if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);
+        else { this.sfx.playWardGong(); this.callbacks.onToast?.('BOLT PARRIED!'); }
+        pr.active = false; pr.mesh.visible = false;
+      } else if (pr.life >= pr.maxLife) {
+        pr.active = false; pr.mesh.visible = false;
+      }
+    }
+
+    // 3. Aggressive Enemy AI FSM (distance-culled when > 75u from player!)
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
       if (!e.alive) continue;
-      if (e.refs.orbs?.length) {
-        e.refs.orbs.forEach((o, i) => {
-          if (e.typeId === 'soul_watcher') {
-            o.rotation.x += dt * (1.2 + i * 0.4);
-            o.rotation.y += dt * (0.9 + i * 0.3);
-          } else {
-            const a = elapsedSec * 2.5 + i * 2.1;
-            o.position.set(Math.cos(a) * 0.9, 1.35 + Math.sin(a * 1.5) * 0.2, Math.sin(a) * 0.9);
+
+      if (e.dying) {
+        e.dissolveT += dt;
+        const s = Math.max(0.01, 1 - e.dissolveT / 0.78);
+        e.mesh.scale.set(s, s, s);
+        e.mesh.position.y -= dt * 1.4;
+        if (e.dissolveT >= 0.78) { e.alive = false; e.mesh.visible = false; }
+        continue;
+      }
+
+      if (e.flashed) {
+        e.hitFlash -= dt;
+        if (e.hitFlash <= 0) { e.flashed = false; this._setHitFlash(e.refs, false); }
+      }
+
+      // Distance sleep culling (near-zero CPU outside active biome!)
+      const dx = playerPos.x - e.pos.x;
+      const dz = playerPos.z - e.pos.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > 75 * 75) continue;
+      const dist = Math.sqrt(distSq);
+
+      // Ambient idle/wing/orb animations
+      e.animPhase += dt * 4.5;
+      if (e.refs.orbs.length) {
+        for (let o = 0; o < e.refs.orbs.length; o++) {
+          const orb = e.refs.orbs[o];
+          if (e.typeId === 'soul_watcher') { orb.rotation.x += dt * 1.4; orb.rotation.y += dt * 1.1; }
+          else {
+            const a = elapsedSec * 2.6 + o * 2.1;
+            orb.position.set(Math.cos(a) * 0.9, 1.45 + Math.sin(a * 1.6) * 0.18, Math.sin(a) * 0.9);
           }
-        });
+        }
       }
       if (e.refs.wingL && e.refs.wingR) {
-        const flap = Math.sin(elapsedSec * 9.5) * 0.42;
+        const flap = Math.sin(elapsedSec * 9.5 + i) * 0.48;
         e.refs.wingL.rotation.z = flap;
         e.refs.wingR.rotation.z = -flap;
       }
 
+      // Apply knockback decay
+      if (e.knockVel.lengthSq() > 0.05) {
+        e.pos.x += e.knockVel.x * dt;
+        e.pos.z += e.knockVel.z * dt;
+        e.knockVel.multiplyScalar(Math.max(0, 1 - dt * 9));
+        if (collisionWorld) collisionWorld.resolveCapsuleXZ(e.pos, 0.48, 1.85);
+      }
+
       if (e.staggerTimer > 0) {
         e.staggerTimer -= dt;
+        e.refs.body.rotation.x = 0.25;
+        e.mesh.position.copy(e.pos);
         continue;
       }
+      e.refs.body.rotation.x = 0;
 
-      const dist = playerPos.distanceTo(e.pos);
-      if (dist > 26) {
-        e.state = 'patrol';
-        continue;
-      }
-
-      const dx = playerPos.x - e.pos.x;
-      const dz = playerPos.z - e.pos.z;
-      e.mesh.rotation.y = Math.atan2(dx, dz);
-
-      // Stealth Blink (Shadow Stalker)
-      if (e.typeId === 'shadow_stalker' && dist < 16) {
-        e.blinkCd -= dt;
-        if (e.blinkCd <= 0) {
-          e.blinkCd = 6.2;
-          e.pos.set(playerPos.x - Math.sin(e.mesh.rotation.y) * 2.4, this._groundY(playerPos.x, playerPos.z), playerPos.z - Math.cos(e.mesh.rotation.y) * 2.4);
-          this.vfx.spawnShockwaveRing(e.pos, 0xa855f7, 2.2);
+      // FSM state transitions
+      if (e.aiState === 'patrol') {
+        if (dist < 28 && this._hasLineOfSight(e.pos, playerPos, collisionWorld)) {
+          e.aiState = 'chase';
+          e.attackCd = 0.7;
+        } else {
+          // Subtle patrol breathing/sway around home
+          const pAng = elapsedSec * 0.6 + i * 1.7;
+          e.pos.x = e.home.x + Math.cos(pAng) * 2.0;
+          e.pos.z = e.home.z + Math.sin(pAng) * 2.0;
+          e.mesh.position.copy(e.pos);
+          continue;
         }
       }
 
-      // Soul Watcher Alarm Gong summons Abyss Knight if ignored!
+      if (dist > 44) { e.aiState = 'patrol'; continue; }
+      const yaw = Math.atan2(dx, dz);
+      e.mesh.rotation.y = yaw;
+
+      // Soul Watcher Alarm Gong
       if (e.typeId === 'soul_watcher' && dist < 18 && !e.alarmFired) {
         e.alarmFired = true;
         this.sfx.playWatcherAlarm();
@@ -370,94 +560,277 @@ export class CombatManager {
         this._spawnEnemy('abyss_knight', e.pos.x + 2, e.pos.z - 2);
       }
 
-      // Ranged kite vs melee engage
-      const isRanged = e.typeId === 'demon_archer' || e.typeId === 'demon_mage' || e.typeId === 'soul_witch';
-      if (isRanged && dist < 6.5) {
-        e.pos.x -= (dx / Math.max(dist, 0.1)) * e.speed * 0.7 * dt;
-        e.pos.z -= (dz / Math.max(dist, 0.1)) * e.speed * 0.7 * dt;
-      } else if (dist > e.range) {
-        e.pos.x += (dx / Math.max(dist, 0.1)) * e.speed * dt;
-        e.pos.z += (dz / Math.max(dist, 0.1)) * e.speed * dt;
+      // Shadow Stalker stealth blink
+      if (e.typeId === 'shadow_stalker' && dist < 16 && e.aiState === 'chase') {
+        e.blinkCd -= dt;
+        if (e.blinkCd <= 0) {
+          e.blinkCd = 5.8;
+          e.pos.set(playerPos.x - Math.sin(yaw) * 2.5, this._groundY(playerPos.x, playerPos.z), playerPos.z - Math.cos(yaw) * 2.5);
+          if (collisionWorld) collisionWorld.resolveCapsuleXZ(e.pos, 0.5, 1.8);
+          this.vfx.spawnShockwaveRing(e.pos, 0xa855f7, 2.2);
+        }
       }
 
-      e.pos.y = this._groundY(e.pos.x, e.pos.z);
-      e.mesh.position.copy(e.pos);
-
-      e.attackCd -= dt;
-      if (dist <= e.range + 1.0 && e.attackCd <= 0) {
-        e.attackCd = 2.6 + Math.random() * 1.2;
-        this._spawnTelegraph(e.pos, e.range + 1.0, 0.85, 0xdc2626, () => {
-          if (!e.alive) return;
-          if (playerPos.distanceTo(e.pos) <= e.range + 1.4) {
-            if (isParrying) {
-              e.staggerTimer = 2.0;
-              this.sfx.playWardGong();
-              this.callbacks.onToast?.(`PARRIED ${e.typeId.replace('_', ' ').toUpperCase()}!`);
-            } else {
-              const dmg = isGuarding ? Math.round(e.dmg * 0.28) : e.dmg;
-              this.callbacks.onPlayerHit?.(dmg);
-            }
-          }
-        });
-      }
-    }
-
-    // 3. Animate & run AI for 3 Guardian Bosses + 4-Phase Final Demon Lord
-    for (const b of this.bosses) {
-      if (!b.alive) continue;
-      if (b.refs.lanterns?.length) {
-        b.refs.lanterns.forEach((l, i) => {
-          const a = elapsedSec * 1.8 + i * 2.09;
-          l.position.set(Math.cos(a) * 2.4, 2.2 + Math.sin(a * 1.6) * 0.4, Math.sin(a) * 2.4);
-        });
-      }
-      if (b.refs.wingL && b.refs.wingR) {
-        const fl = Math.sin(elapsedSec * 4.5) * 0.35;
-        b.refs.wingL.rotation.z = fl;
-        b.refs.wingR.rotation.z = -fl;
-      }
-      if (b.refs.auraRing) b.refs.auraRing.rotation.z += dt * 0.8;
-
-      if (b.staggered) {
-        b.staggerTimer -= dt;
-        if (b.staggerTimer <= 0) b.staggered = false;
+      if (e.aiState === 'telegraph') {
+        e.stateTimer -= dt;
+        if (e.refs.armR) e.refs.armR.rotation.x = -1.35; // Clear wind-up pose!
+        if (e.stateTimer <= 0) { e.aiState = 'recovery'; e.stateTimer = 0.65; }
+        e.mesh.position.copy(e.pos);
         continue;
       }
 
-      const dist = playerPos.distanceTo(b.pos);
-      if (dist > 34) continue;
-
-      const dx = playerPos.x - b.pos.x;
-      const dz = playerPos.z - b.pos.z;
-      b.mesh.rotation.y = Math.atan2(dx, dz);
-
-      if (dist > 4.6) {
-        const sp = b.id === 'finalDemonLord' ? 3.2 + b.phase * 0.45 : 3.0;
-        b.pos.x += (dx / dist) * sp * dt;
-        b.pos.z += (dz / dist) * sp * dt;
-        b.mesh.position.set(b.pos.x, this._groundY(b.pos.x, b.pos.z), b.pos.z);
+      if (e.aiState === 'recovery') {
+        e.stateTimer -= dt;
+        if (e.refs.armR) e.refs.armR.rotation.x = 0.55;
+        if (e.stateTimer <= 0) { e.aiState = 'chase'; e.attackCd = 1.6 + Math.random() * 0.9; }
+        e.mesh.position.copy(e.pos);
+        continue;
       }
 
-      b.attackCd -= dt;
-      if (b.attackCd <= 0) {
-        b.attackCd = b.id === 'finalDemonLord' ? Math.max(1.8, 3.6 - b.phase * 0.4) : 3.4;
-        const r = b.id === 'dreadMarshal' ? 6.8 : b.id === 'finalDemonLord' ? 6.2 + b.phase : 5.6;
-        const color = b.id === 'soulMatriarch' ? 0xa855f7 : 0xdc2626;
-        this._spawnTelegraph(playerPos.clone(), r, 1.05, color, () => {
-          if (!b.alive) return;
-          this.vfx.spawnShockwaveRing(b.pos, color, r);
-          if (playerPos.distanceTo(b.pos) <= r + 3.0) {
-            const raw = b.dmg + (b.id === 'finalDemonLord' ? (b.phase - 1) * 18 : 0);
-            const dmg = isParrying ? 0 : isGuarding ? Math.round(raw * 0.28) : raw;
-            if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);
-            else this.callbacks.onToast?.('BOSS SLAM PARRIED!');
-          }
-        });
+      // CHASE / FLANK with neighbor separation so enemies never overlap!
+      this._sep.set(0, 0, 0);
+      for (let j = 0; j < this.enemies.length; j++) {
+        if (i === j || !this.enemies[j].alive || this.enemies[j].dying) continue;
+        const ox = e.pos.x - this.enemies[j].pos.x;
+        const oz = e.pos.z - this.enemies[j].pos.z;
+        const odSq = ox * ox + oz * oz;
+        if (odSq > 0.01 && odSq < 9.0) {
+          const inv = 1 / Math.sqrt(odSq);
+          this._sep.x += ox * inv;
+          this._sep.z += oz * inv;
+        }
+      }
+
+      const isRanged = e.typeId === 'demon_archer' || e.typeId === 'demon_mage' || e.typeId === 'soul_witch';
+      const nx = dx / Math.max(dist, 0.1);
+      const nz = dz / Math.max(dist, 0.1);
+      let vx = this._sep.x * 2.2;
+      let vz = this._sep.z * 2.2;
+
+      if (isRanged && dist < 7.5) {
+        vx -= nx * e.speed * 0.72; vz -= nz * e.speed * 0.72;
+      } else if (dist > e.range * 0.92) {
+        // Slight flanking arc so mobs circle aggressively!
+        vx += (nx - nz * 0.28 * e.flankSign) * e.speed;
+        vz += (nz + nx * 0.28 * e.flankSign) * e.speed;
+      }
+      e.pos.x += vx * dt;
+      e.pos.z += vz * dt;
+      e.pos.y = this._groundY(e.pos.x, e.pos.z);
+      if (collisionWorld) collisionWorld.resolveCapsuleXZ(e.pos, 0.48, 1.85);
+      e.mesh.position.copy(e.pos);
+
+      if (e.refs.legL && e.refs.legR) {
+        const swing = Math.sin(e.animPhase * 1.4) * 0.36;
+        e.refs.legL.rotation.x = swing; e.refs.legR.rotation.x = -swing;
+      }
+      if (e.refs.armR) e.refs.armR.rotation.x = 0;
+
+      // Launch aggressive telegraphed attack!
+      e.attackCd -= dt;
+      if (e.attackCd <= 0 && dist <= (isRanged ? e.range : e.range + 1.8)) {
+        e.aiState = 'telegraph';
+        const windUp = isRanged ? 0.72 : 0.78;
+        e.stateTimer = windUp;
+        if (isRanged) {
+          this._spawnTelegraph(e.pos, { shape: 'line', width: 1.2, length: Math.min(dist + 2, 16), yaw, duration: windUp, color: 0xa855f7, onImpact: () => {
+            if (!e.alive || e.dying) return;
+            this._dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+            this._spawnProjectile(e.pos, this._dir, 18, e.dmg, e.typeId === 'demon_archer' ? 0xf97316 : 0xa855f7, false);
+          }});
+        } else {
+          this._spawnTelegraph(e.pos, { shape: 'circle', radius: e.range + 1.0, duration: windUp, color: 0xdc2626, onImpact: () => {
+            if (!e.alive || e.dying) return;
+            if (playerPos.distanceTo(e.pos) <= e.range + 1.4) {
+              if (isParrying) {
+                e.staggerTimer = 2.0;
+                this.sfx.playWardGong();
+                this.callbacks.onToast?.(`PARRIED ${e.typeId.replace('_', ' ').toUpperCase()}!`);
+              } else {
+                this.callbacks.onPlayerHit?.(isGuarding ? Math.round(e.dmg * 0.28) : e.dmg);
+              }
+            }
+          }});
+        }
       }
     }
 
-    // 4. Update Top-Center Cinematic Boss Bar
-    const nearBoss = this.getActiveNearbyBoss(playerPos);
-    this.bossUi.updateBossHud(nearBoss, this.bossesDefeatedCount);
+    // 4. Aggressive Boss FSM (3 Guardian Bosses + 4-Phase Final Demon Lord!)
+    for (let i = 0; i < this.bosses.length; i++) {
+      const b = this.bosses[i];
+      if (!b.alive) continue;
+
+      if (b.dying) {
+        b.dissolveT += dt;
+        const s = Math.max(0.01, 1 - b.dissolveT / 1.25);
+        b.mesh.scale.setScalar(s);
+        b.mesh.position.y -= dt * 1.2;
+        if (b.dissolveT >= 1.25) { b.alive = false; b.mesh.visible = false; }
+        continue;
+      }
+
+      if (b.flashed) {
+        b.hitFlash -= dt;
+        if (b.hitFlash <= 0) { b.flashed = false; this._setHitFlash(b.refs, false); }
+      }
+
+      // Continuous boss animations (lanterns, wings, Phase 4 wing unfurl, core pulse!)
+      if (b.refs.lanterns.length) {
+        for (let l = 0; l < b.refs.lanterns.length; l++) {
+          const a = elapsedSec * 1.85 + l * 2.09;
+          b.refs.lanterns[l].position.set(Math.cos(a) * 2.5, 2.3 + Math.sin(a * 1.7) * 0.45, Math.sin(a) * 2.5);
+          b.refs.lanterns[l].rotation.y += dt * 1.8;
+        }
+      }
+      if (b.refs.wingL && b.refs.wingR && b.refs.wingL.visible) {
+        if (b.id === 'finalDemonLord' && b.phase === 4) {
+          const s = b.refs.wingL.scale.x + (1.28 - b.refs.wingL.scale.x) * Math.min(1, dt * 3.0);
+          b.refs.wingL.scale.setScalar(s); b.refs.wingR.scale.setScalar(s);
+        }
+        const fl = Math.sin(elapsedSec * (b.id === 'abyssalDragon' ? 4.8 : 3.2)) * 0.36;
+        b.refs.wingL.rotation.z = fl; b.refs.wingR.rotation.z = -fl;
+      }
+      if (b.refs.tail) b.refs.tail.rotation.y = Math.sin(elapsedSec * 2.4) * 0.25;
+      if (b.refs.auraRing) b.refs.auraRing.rotation.z += dt * (b.phase === 4 ? 1.8 : 0.75);
+      if (b.refs.core) {
+        const pulse = 1 + Math.sin(elapsedSec * (b.phase >= 2 ? 6.0 : 2.5)) * 0.1;
+        b.refs.core.scale.set(0.85 * pulse, 1.3 * pulse, 0.52 * pulse);
+      }
+
+      const dist = playerPos.distanceTo(b.pos);
+      if (dist > 40) continue;
+
+      // Kneel stagger punish pose (2.5s!)
+      if (b.staggered) {
+        b.staggerTimer -= dt;
+        b.refs.body.position.y = b.id === 'soulMatriarch' ? 0.55 : -0.78;
+        b.refs.body.rotation.x = 0.28;
+        if (b.staggerTimer <= 0) {
+          b.staggered = false;
+          b.aiState = 'chase';
+          b.refs.body.position.y = b.id === 'soulMatriarch' ? 1.2 : 0;
+          b.refs.body.rotation.x = 0;
+        }
+        continue;
+      }
+      b.refs.body.position.y = b.id === 'soulMatriarch' ? 1.2 + Math.sin(elapsedSec * 2.0) * 0.25 : 0;
+      b.refs.body.rotation.x = 0;
+
+      const dx = playerPos.x - b.pos.x;
+      const dz = playerPos.z - b.pos.z;
+      const yaw = Math.atan2(dx, dz);
+      b.mesh.rotation.y = yaw;
+
+      // Rapid Phase 2+ dash velocity
+      if (b.dashVel.lengthSq() > 0.2) {
+        b.pos.x += b.dashVel.x * dt;
+        b.pos.z += b.dashVel.z * dt;
+        b.dashVel.multiplyScalar(Math.max(0, 1 - dt * 5.0));
+        b.pos.y = this._groundY(b.pos.x, b.pos.z);
+        if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        b.mesh.position.copy(b.pos);
+      }
+
+      if (b.aiState === 'telegraph') {
+        b.stateTimer -= dt;
+        if (b.refs.armR) b.refs.armR.rotation.x = -1.6;
+        if (b.stateTimer <= 0) { b.aiState = 'recovery'; b.stateTimer = 0.72; }
+        continue;
+      }
+      if (b.aiState === 'recovery') {
+        b.stateTimer -= dt;
+        if (b.refs.armR) b.refs.armR.rotation.x = 0.6;
+        if (b.stateTimer <= 0) b.aiState = 'chase';
+        continue;
+      }
+
+      b.aiState = 'chase';
+      if (dist > 5.0 && b.id !== 'soulMatriarch') {
+        const sp = b.id === 'finalDemonLord' ? 3.8 + b.phase * 0.5 : 3.4;
+        b.pos.x += (dx / dist) * sp * dt;
+        b.pos.z += (dz / dist) * sp * dt;
+        b.pos.y = this._groundY(b.pos.x, b.pos.z);
+        if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        b.mesh.position.copy(b.pos);
+      } else if (b.id === 'soulMatriarch' && dist < 8.5) {
+        b.pos.x -= (dx / dist) * 2.8 * dt;
+        b.pos.z -= (dz / dist) * 2.8 * dt;
+        if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 0.9, 3.0);
+        b.mesh.position.copy(b.pos);
+      }
+
+      // Boss pattern attacks with clear crimson/violet ground telegraphs!
+      b.attackCd -= dt;
+      if (b.attackCd <= 0) {
+        b.patternIdx = (b.patternIdx + 1) % 3;
+        b.aiState = 'telegraph';
+        const windUp = b.id === 'finalDemonLord' ? Math.max(0.75, 1.15 - b.phase * 0.08) : 0.95;
+        b.stateTimer = windUp;
+        b.attackCd = b.id === 'finalDemonLord' ? Math.max(1.85, 3.2 - b.phase * 0.32) : 2.9;
+
+        const baseDmg = b.dmg + (b.id === 'finalDemonLord' ? (b.phase - 1) * 16 : 0);
+        const dealAoE = (center, radius) => {
+          if (!b.alive || b.dying || b.staggered) return;
+          this.vfx.spawnShockwaveRing(center, b.id === 'soulMatriarch' ? 0xa855f7 : 0xdc2626, radius);
+          if (playerPos.distanceTo(center) <= radius + 0.8) {
+            const dmg = isParrying ? 0 : isGuarding ? Math.round(baseDmg * 0.28) : baseDmg;
+            if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);
+            else { this.sfx.playWardGong(); this.callbacks.onToast?.('BOSS SLAM PARRIED!'); }
+          }
+        };
+
+        if (b.id === 'abyssalDragon') {
+          // Alternating telegraphed fire-breath cone & tail whip slam!
+          if (b.patternIdx % 2 === 0) {
+            this._spawnTelegraph(b.pos, { shape: 'cone', radius: 13.5, yaw, duration: windUp, color: 0xf97316, onImpact: () => {
+              if (!b.alive || b.dying || b.staggered) return;
+              this._dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+              this._spawnProjectile(b.pos, this._dir, 17, baseDmg * 0.85, 0xf97316, false);
+              dealAoE(b.pos, 7.5);
+            }});
+          } else {
+            this._spawnTelegraph(b.pos, { shape: 'circle', radius: 8.5, duration: windUp, color: 0xa21caf, onImpact: () => dealAoE(b.pos, 8.5) });
+          }
+        } else if (b.id === 'soulMatriarch') {
+          // Homing soul bolts + ritual curse circle!
+          if (b.patternIdx % 2 === 0) {
+            const snap = playerPos.clone();
+            this._spawnTelegraph(snap, { shape: 'circle', radius: 5.5, duration: windUp, color: 0xa855f7, onImpact: () => dealAoE(snap, 5.5) });
+          } else {
+            this._spawnTelegraph(b.pos, { shape: 'line', width: 2.2, length: 14, yaw, duration: windUp, color: 0xa855f7, onImpact: () => {
+              if (!b.alive || b.dying || b.staggered) return;
+              this._dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+              this._spawnProjectile(b.pos, this._dir, 12.5, baseDmg * 0.72, 0xa855f7, true);
+            }});
+          }
+        } else if (b.id === 'finalDemonLord') {
+          // Escalating 4-Phase Demon Lord moveset!
+          if (b.phase === 1 || b.patternIdx === 0) {
+            this._spawnTelegraph(b.pos, { shape: 'line', width: 3.4, length: 15, yaw, duration: windUp, color: 0xdc2626, onImpact: () => {
+              if (!b.alive || b.dying || b.staggered) return;
+              this._dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+              this._spawnProjectile(b.pos, this._dir, 19, baseDmg, 0xdc2626, false);
+            }});
+          } else if (b.phase === 2) {
+            b.dashVel.set(Math.sin(yaw) * 18, 0, Math.cos(yaw) * 18);
+            this._spawnTelegraph(b.pos, { shape: 'circle', radius: 8.5, duration: windUp, color: 0xf97316, onImpact: () => dealAoE(b.pos, 8.5) });
+          } else if (b.phase === 3) {
+            const snap = playerPos.clone();
+            this._spawnTelegraph(snap, { shape: 'circle', radius: 6.8, duration: windUp, color: 0xa855f7, onImpact: () => dealAoE(snap, 6.8) });
+            this._dir.set(Math.sin(yaw), 0, Math.cos(yaw));
+            this._spawnProjectile(b.pos, this._dir, 13, baseDmg * 0.7, 0xa855f7, true);
+          } else {
+            // Phase 4 True Demon Form arena-wide telegraphed ultimate!
+            this._spawnTelegraph(b.pos, { shape: 'circle', radius: 12.5, duration: windUp + 0.15, color: 0xdc2626, onImpact: () => dealAoE(b.pos, 12.5) });
+          }
+        } else {
+          // Dread Marshal molten shockwave slam
+          this._spawnTelegraph(b.pos, { shape: 'circle', radius: 7.4, duration: windUp, color: 0xdc2626, onImpact: () => dealAoE(b.pos, 7.4) });
+        }
+      }
+    }
+
+    // 5. Update Top-Center Cinematic Boss Bar (zero per-frame querySelector!)
+    this.bossUi.updateBossHud(this.getActiveNearbyBoss(playerPos), this.bossesDefeatedCount);
   }
 }

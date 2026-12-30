@@ -199,9 +199,19 @@ export class AshenAndDemonBuilder {
     const fx = WORLD_LANDMARKS.demonFortressGate.x, fz = 0, fy = WORLD_LANDMARKS.fortressFloorY;
     const fort = new THREE.Group();
     fort.position.set(fx, fy, fz);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 42, 92), this.mat.obsidianMagma);
-    wall.position.set(2, 20, 0); wall.castShadow = true;
-    fort.add(wall); this.colliders.push(wall);
+
+    // Split exterior wall into North wing, South wing & overhead lintel so portal (z: -11..+11) is walkable!
+    const northWing = new THREE.Mesh(new THREE.BoxGeometry(16, 42, 35), this.mat.obsidianMagma);
+    northWing.position.set(2, 20, -28.5); northWing.castShadow = true;
+    fort.add(northWing); this.colliders.push(northWing);
+
+    const southWing = new THREE.Mesh(new THREE.BoxGeometry(16, 42, 35), this.mat.obsidianMagma);
+    southWing.position.set(2, 20, 28.5); southWing.castShadow = true;
+    fort.add(southWing); this.colliders.push(southWing);
+
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(16, 20, 22), this.mat.obsidianMagma);
+    lintel.position.set(2, 31, 0);
+    fort.add(lintel); this.colliders.push(lintel);
 
     const gateArch = new THREE.Mesh(new THREE.TorusGeometry(13, 2.4, 10, 24, Math.PI).rotateY(Math.PI / 2), this.mat.obsidianMagma);
     gateArch.position.set(-6, 10, 0); fort.add(gateArch);
@@ -216,6 +226,7 @@ export class AshenAndDemonBuilder {
     for (const [sx, sz, h] of [[14, -32, 68], [14, 32, 68], [26, 0, 86]]) {
       const spire = new THREE.Mesh(new THREE.ConeGeometry(8.5, h, 8), this.mat.obsidianMagma);
       spire.position.set(sx, h * 0.5, sz); fort.add(spire);
+      if (sz !== 0) this.colliders.push(spire);
       const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), violetMat);
       beacon.position.set(sx, h + 3, sz); fort.add(beacon);
     }

@@ -1,98 +1,149 @@
 import * as THREE from 'three';
-
-/**
- * SUMMONER — Module 01: 6-Zone Walkable Demon Fortress Interior (Figure 13 Floorplan)
- * Built seamlessly east of the horned Demon King's Gate (X: +138..+268, Z: -34..+34)
- *
- *  1. Demon King's Gate       (X: 138..164, Z: -14..+14) + Hidden Flank Wall -> Soul Prison
- *  2. Bloodstone Courtyard    (X: 164..198, Z: -4..+28)  — Boss 1: The Dread Marshal
- *  3. Soul Prison             (X: 164..198, Z: -30..-4)  — Boss 2: The Soul Matriarch
- *  4. Ritual Chamber          (X: 198..226, Z: -26..-4)  — Boss 3: The Abyssal Dragon
- *  5. Royal Treasure Vault    (X: 198..226, Z: +6..+28)  — Hidden lever + Mythic Gold Hoard
- *  6. Throne Hall             (X: 226..266, Z: -24..+24) — 4 Pillars + Shattering Throne + Final Demon Lord
- */
-
 import { WORLD_LANDMARKS } from './WorldTerrain.js';
 
+/**
+ * SUMMONER — Module 01: 6 Distinct Gothic Dark-Fantasy Demon Fortress Zones (Pass C Upgrade)
+ * Seamlessly joins X=342 horned Demon King's Gate (group.position.x = 204):
+ *  1. Demon King's Gate       (X: 342..368, Z: -14..+14) — Spiked obsidian arch + crimson runic veil
+ *  2. Bloodstone Courtyard    (X: 368..402, Z:  -2..+28) — Magma channels, braziers (Boss: Dread Marshal)
+ *  3. Soul Prison / Overlook  (X: 368..402, Z: -30.. -2) — Suspended iron cages, wisps (Boss: Abyssal Dragon overlook!)
+ *  4. Ritual Chamber          (X: 402..430, Z: -26.. -4) — Circular obsidian summoning dais (Boss: Soul Matriarch)
+ *  5. Royal Treasure Vault    (X: 402..430, Z:  +6..+28) — Cursed gold piles & mythic hoard chest
+ *  6. Throne Hall             (X: 430..470, Z: -24..+24) — Vaulted obsidian cathedral, Demon Throne, crimson-vs-sapphire rim (Boss: Final Demon Lord)
+ */
+
 export class DemonFortressInterior {
-  constructor(scene, materialLib) {
+  constructor(scene, materialLib, quarksVfx = null) {
     this.scene = scene;
     this.mat = materialLib.materials;
+    this.quarksVfx = quarksVfx;
     this.group = new THREE.Group();
     this.group.name = 'DemonFortress_6Zones';
-    this.group.position.set(204, 0, 0); // Seamlessly joins X=342 Demon King's Gate!
+    this.group.position.set(204, 0, 0);
     this.scene.add(this.group);
 
     this.floorY = WORLD_LANDMARKS.fortressFloorY;
     this.xOffset = 204;
     this.colliders = [];
+    this.dynamicColliders = [];
+    this.onDynamicColliderRemoved = null;
     this.traps = [];
     this.destructiblePillars = [];
     this.secretWalls = [];
     this.interactables = [];
     this.throneIntact = true;
+    this.cages = [];
+
+    this._crimsonGlow = new THREE.MeshStandardMaterial({
+      color: 0x7f1d1d, emissive: 0xdc2626, emissiveIntensity: 1.85, roughness: 0.3, toneMapped: false,
+    });
+    this._violetGlow = new THREE.MeshStandardMaterial({
+      color: 0x3b0764, emissive: 0xa855f7, emissiveIntensity: 1.8, roughness: 0.32, toneMapped: false,
+    });
+    this._gateVeilMat = new THREE.MeshBasicMaterial({
+      color: 0xdc2626, transparent: true, opacity: 0.22, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
 
     this._buildFloorZones();
     this._buildWallsAndHiddenPassages();
-    this._buildHazardsAndProps();
-    this._buildThroneHall();
-    this._buildRoyalTreasureVault();
+    this._buildZone1Gate();
+    this._buildZone2Courtyard();
+    this._buildZone3SoulPrison();
+    this._buildZone4RitualChamber();
+    this._buildZone5RoyalTreasureVault();
+    this._buildZone6ThroneHall();
 
-    // Offset interactables & traps to world space!
+    // Separate unlockable secret walls from static BVH colliders so opening them unblocks immediately!
+    const secretSet = new Set(this.secretWalls.map((sw) => sw.mesh));
+    this.colliders = this.colliders.filter((m) => {
+      if (secretSet.has(m)) {
+        this.dynamicColliders.push(m);
+        return false;
+      }
+      return true;
+    });
+
+    // Offset interactables, traps, and secretWall world positions
     this.interactables.forEach((it) => { it.pos.x += this.xOffset; });
     this.traps.forEach((tr) => { tr.pos.x += this.xOffset; });
     this.secretWalls.forEach((sw) => { sw.pos.x += this.xOffset; });
   }
 
-  _addSlab(x, z, w, d, mat = this.mat.obsidianMagma) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), mat);
-    slab.position.set(x, this.floorY - 0.4, z);
+  _addSlab(x, z, w, d, mat = this.mat.obsidianRock) {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.85, d), mat);
+    slab.position.set(x, this.floorY - 0.42, z);
     slab.receiveShadow = true;
     this.group.add(slab);
     return slab;
   }
 
-  _addWall(x, z, w, h, d, secret = false) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), secret ? this.mat.sapphireGlowSoft : this.mat.obsidianMagma);
+  _addWall(x, z, w, h, d, mat = this.mat.obsidianRock) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     wall.position.set(x, this.floorY + h * 0.5, z);
-    wall.castShadow = true;
+    wall.castShadow = false;
     wall.receiveShadow = true;
     this.group.add(wall);
     this.colliders.push(wall);
     return wall;
   }
 
-  _buildFloorZones() {
-    this._addSlab(151, 0, 26, 26);   // 1. Demon King's Gate
-    this._addSlab(181, 12, 34, 30);  // 2. Bloodstone Courtyard
-    this._addSlab(181, -17, 34, 24); // 3. Soul Prison
-    this._addSlab(212, -15, 28, 22); // 4. Ritual Chamber
-    this._addSlab(212, 17, 28, 22);  // 5. Royal Treasure Vault
-    this._addSlab(246, 0, 40, 44);   // 6. Throne Hall
+  _addGothicBrazier(lx, lz, colorType = 'gold', addLight = false) {
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.42, 2.0, 8), this.mat.darkIron);
+    stand.position.set(lx, this.floorY + 1.0, lz);
+    this.group.add(stand);
+    const coal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.38, 0),
+      colorType === 'sapphire' ? this.mat.sapphireCore : colorType === 'violet' ? this._violetGlow : this._crimsonGlow
+    );
+    coal.position.set(lx, this.floorY + 2.2, lz);
+    this.group.add(coal);
+    if (this.quarksVfx) {
+      this.quarksVfx.addBrazierFlame(
+        new THREE.Vector3(lx + this.xOffset, this.floorY + 2.2, lz),
+        colorType === 'sapphire' ? 'sapphire' : 'gold',
+        0.9
+      );
+    }
+    if (addLight) {
+      const col = colorType === 'sapphire' ? 0x3b82f6 : colorType === 'violet' ? 0xa855f7 : 0xef4444;
+      const pl = new THREE.PointLight(col, 9, 26, 1.8);
+      pl.position.set(lx, this.floorY + 3.4, lz);
+      this.group.add(pl);
+    }
+  }
 
-    // Connecting archway stone strips
-    this._addSlab(164, 4, 6, 10, this.mat.darkBronze);
-    this._addSlab(181, -3, 10, 6, this.mat.darkBronze);
-    this._addSlab(198, -15, 6, 10, this.mat.darkBronze);
+  _buildFloorZones() {
+    this._addSlab(151, 0, 26, 26, this.mat.obsidianRock);   // 1. Demon King's Gate
+    this._addSlab(181, 12, 34, 30, this.mat.ashRock);       // 2. Bloodstone Courtyard
+    this._addSlab(181, -17, 34, 26, this.mat.obsidianRock); // 3. Soul Prison / Dragon Spire Overlook
+    this._addSlab(212, -15, 28, 22, this.mat.obsidianRock); // 4. Ritual Chamber
+    this._addSlab(212, 17, 28, 22, this.mat.obsidianRock);  // 5. Royal Treasure Vault
+    this._addSlab(246, 0, 40, 44, this.mat.obsidianMagma);  // 6. Throne Hall (glowing lava-veined floor!)
+
+    // Gothic connector threshold strips
+    this._addSlab(164, 4, 6, 10, this.mat.darkIron);
+    this._addSlab(181, -3, 10, 6, this.mat.darkIron);
+    this._addSlab(198, -15, 6, 10, this.mat.darkIron);
     this._addSlab(198, 17, 6, 10, this.mat.burnishedGold);
-    this._addSlab(226, -8, 6, 10, this.mat.darkBronze);
+    this._addSlab(226, -8, 6, 10, this.mat.darkIron);
     this._addSlab(226, 12, 6, 10, this.mat.burnishedGold);
   }
 
   _buildWallsAndHiddenPassages() {
-    // Outer fortress perimeter walls
-    this._addWall(181, -30, 36, 9, 2);
-    this._addWall(212, -27, 28, 9, 2);
-    this._addWall(181, 28, 36, 9, 2);
-    this._addWall(212, 29, 28, 9, 2);
-    this._addWall(246, -23, 40, 14, 2);
-    this._addWall(246, 23, 40, 14, 2);
-    this._addWall(266, 0, 2, 16, 46);
+    // Outer fortress perimeter walls (all registered in static BVH!)
+    this._addWall(181, -30, 36, 12, 2.2);
+    this._addWall(212, -27, 28, 12, 2.2);
+    this._addWall(181, 28, 36, 12, 2.2);
+    this._addWall(212, 29, 28, 12, 2.2);
+    this._addWall(246, -23, 40, 16, 2.4, this.mat.obsidianMagma);
+    this._addWall(246, 23, 40, 16, 2.4, this.mat.obsidianMagma);
+    this._addWall(266, 0, 2.4, 18, 46, this.mat.obsidianMagma);
 
-    // Concealed Cracked Obsidian Flank Wall (Gate -> Soul Prison shortcut, Figure 13!)
-    const flankWall = this._addWall(164, -15, 1.8, 7.2, 8, true);
+    // Concealed Cracked Obsidian Flank Wall (Gate -> Soul Prison shortcut!)
+    const flankWall = this._addWall(164, -15, 1.8, 7.6, 8.5, this.mat.obsidianRock);
     flankWall.material = new THREE.MeshStandardMaterial({
-      color: 0x1e293b, emissive: 0x3b82f6, emissiveIntensity: 0.75, roughness: 0.6,
+      color: 0x1e293b, emissive: 0x3b82f6, emissiveIntensity: 0.72, roughness: 0.58,
     });
     this.secretWalls.push({ id: 'gate_flank', mesh: flankWall, pos: new THREE.Vector3(164, this.floorY + 2, -15), open: false });
     this.interactables.push({
@@ -105,29 +156,113 @@ export class DemonFortressInterior {
     });
   }
 
-  _buildHazardsAndProps() {
-    // Bloodstone Courtyard magma trenches
-    const magma = new THREE.Mesh(new THREE.PlaneGeometry(18, 2.4).rotateX(-Math.PI / 2), this.mat.magmaFlow);
-    magma.position.set(181, this.floorY + 0.08, 22);
-    this.group.add(magma);
-    this.traps.push({ pos: new THREE.Vector3(181, this.floorY, 22), radius: 2.2, type: 'magma' });
+  _buildZone1Gate() {
+    // Spiked obsidian gate pilasters + pulsing crimson runic barrier veil
+    for (const s of [-1, 1]) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(1.4, 14, 6), this.mat.obsidianMagma);
+      spike.position.set(145, this.floorY + 7, s * 10.5);
+      this.group.add(spike);
+      this.colliders.push(spike);
+      this._addGothicBrazier(150, s * 8.5, 'crimson', s > 0);
+    }
+    this.gateVeil = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), this._gateVeilMat);
+    this.gateVeil.rotation.y = Math.PI / 2;
+    this.gateVeil.position.set(141, this.floorY + 6.0, 0);
+    this.group.add(this.gateVeil);
+  }
 
-    // Soul Prison glowing violet soul-snare floor runes
-    const snareMat = new THREE.MeshStandardMaterial({
-      color: 0x3b0764, emissive: 0xa855f7, emissiveIntensity: 1.8, toneMapped: false,
-    });
-    for (const [sx, sz] of [[176, -18], [186, -14], [210, -14]]) {
-      const rune = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.65, 6).rotateX(-Math.PI / 2), snareMat);
+  _buildZone2Courtyard() {
+    // Open dark-stone battle plaza with glowing lava channels (Dread Marshal arena)
+    for (const [fx, fz, w, d] of [[181, 23, 24, 2.8], [181, 2, 16, 1.8]]) {
+      const lava = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), this.mat.magmaFlow);
+      lava.position.set(fx, this.floorY + 0.06, fz);
+      this.group.add(lava);
+    }
+    this.traps.push({ pos: new THREE.Vector3(181, this.floorY, 23), radius: 2.2, type: 'magma' });
+    this._addGothicBrazier(169, 22, 'crimson', true);
+    this._addGothicBrazier(193, 22, 'crimson', false);
+    this._addGothicBrazier(169, 4, 'crimson', false);
+    if (this.quarksVfx) {
+      this.quarksVfx.addDemonEmbers(new THREE.Vector3(181 + this.xOffset, this.floorY + 3, 12), 18, 14);
+    }
+  }
+
+  _buildZone3SoulPrison() {
+    // Suspended iron soul cages hanging on chains + drifting violet-crimson spirit wisps!
+    const cageSpots = [[172, -22], [188, -24], [176, -8], [192, -11]];
+    for (let i = 0; i < cageSpots.length; i++) {
+      const [cx, cz] = cageSpots[i];
+      const cage = new THREE.Group();
+      cage.position.set(cx, this.floorY + 8.5 + (i % 2) * 1.4, cz);
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 8.0, 5), this.mat.darkIron);
+      chain.position.y = 4.6; cage.add(chain);
+      const ringTop = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.1, 6, 12).rotateX(Math.PI / 2), this.mat.darkIron);
+      ringTop.position.y = 1.1; cage.add(ringTop);
+      const ringBot = ringTop.clone(); ringBot.position.y = -1.1; cage.add(ringBot);
+      for (let b = 0; b < 6; b++) {
+        const a = (b / 6) * Math.PI * 2;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.3, 4), this.mat.darkIron);
+        bar.position.set(Math.cos(a) * 1.1, 0, Math.sin(a) * 1.1);
+        cage.add(bar);
+      }
+      const soul = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), i % 2 === 0 ? this._violetGlow : this._crimsonGlow);
+      cage.add(soul);
+      this.group.add(cage);
+      this.cages.push({ mesh: cage, phase: i * 1.5 });
+    }
+
+    // Glowing violet soul-snare floor runes
+    for (const [sx, sz] of [[176, -18], [186, -14]]) {
+      const rune = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.65, 6).rotateX(-Math.PI / 2), this._violetGlow);
       rune.position.set(sx, this.floorY + 0.08, sz);
       this.group.add(rune);
       this.traps.push({ pos: new THREE.Vector3(sx, this.floorY, sz), radius: 1.9, type: 'snare' });
     }
+
+    this._addGothicBrazier(170, -26, 'violet', true);
+    if (this.quarksVfx) {
+      this.quarksVfx.addSoulWisps(new THREE.Vector3(181 + this.xOffset, this.floorY + 3.5, -17), 15, 16);
+    }
   }
 
-  _buildRoyalTreasureVault() {
+  _buildZone4RitualChamber() {
+    // Circular obsidian summoning dais with glowing arcane runes & obelisks (Soul Matriarch arena!)
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 10.6, 0.55, 24), this.mat.obsidianRock);
+    dais.position.set(212, this.floorY + 0.25, -15);
+    dais.receiveShadow = true;
+    this.group.add(dais);
+
+    const runeRing = new THREE.Mesh(new THREE.RingGeometry(6.8, 7.6, 32).rotateX(-Math.PI / 2), this._violetGlow);
+    runeRing.position.set(212, this.floorY + 0.56, -15);
+    this.group.add(runeRing);
+    this.ritualRing = runeRing;
+
+    const innerStar = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.1, 6).rotateX(-Math.PI / 2), this.mat.burnishedGold);
+    innerStar.position.set(212, this.floorY + 0.56, -15);
+    this.group.add(innerStar);
+
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const ox = 212 + Math.cos(a) * 10.2;
+      const oz = -15 + Math.sin(a) * 10.2;
+      const ob = new THREE.Mesh(new THREE.ConeGeometry(0.9, 9.5, 4), this.mat.obsidianMagma);
+      ob.position.set(ox, this.floorY + 4.75, oz);
+      this.group.add(ob);
+      this.colliders.push(ob);
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), this._violetGlow);
+      crystal.position.set(ox, this.floorY + 10.2, oz);
+      this.group.add(crystal);
+    }
+    this._addGothicBrazier(202, -23, 'violet', true);
+    if (this.quarksVfx) {
+      this.quarksVfx.addSoulWisps(new THREE.Vector3(212 + this.xOffset, this.floorY + 2.8, -15), 11, 12);
+    }
+  }
+
+  _buildZone5RoyalTreasureVault() {
     const vx = 212, vz = 17;
     // Hidden seal door between Courtyard and Treasure Vault
-    const sealDoor = this._addWall(198, 17, 1.8, 7.5, 9, true);
+    const sealDoor = this._addWall(198, 17, 1.8, 7.6, 9, this.mat.obsidianRock);
     sealDoor.material = new THREE.MeshStandardMaterial({
       color: 0x1e293b, emissive: 0xd4a446, emissiveIntensity: 0.9,
     });
@@ -141,15 +276,21 @@ export class DemonFortressInterior {
       ref: this.secretWalls[1],
     });
 
-    // Mythic Gold Hoard Chest inside Vault
-    const hoard = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 1.4), this.mat.burnishedGold);
-    hoard.position.set(vx, this.floorY + 0.6, vz);
-    hoard.castShadow = true;
+    // Cursed gold coin piles flanking mythic hoard chest
+    const goldPileGeo = new THREE.ConeGeometry(1.7, 1.0, 9);
+    for (const [gx, gz] of [[vx - 4.2, vz - 2.6], [vx + 4.2, vz - 2.4], [vx + 3.8, vz + 2.8], [vx - 3.6, vz + 3.0]]) {
+      const pile = new THREE.Mesh(goldPileGeo, this.mat.burnishedGold);
+      pile.position.set(gx, this.floorY + 0.5, gz);
+      this.group.add(pile);
+    }
+    const hoard = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 1.5), this.mat.burnishedGold);
+    hoard.position.set(vx, this.floorY + 0.65, vz);
     this.group.add(hoard);
-    const crownGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), this.mat.sapphireCore);
-    crownGem.position.set(vx, this.floorY + 1.65, vz);
+    const crownGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), this.mat.sapphireCore);
+    crownGem.position.set(vx, this.floorY + 1.85, vz);
     this.group.add(crownGem);
     this.vaultGem = crownGem;
+    this._addGothicBrazier(vx - 6, vz, 'sapphire', true);
 
     this.interactables.push({
       id: 'vault_hoard',
@@ -160,48 +301,63 @@ export class DemonFortressInterior {
     });
   }
 
-  _buildThroneHall() {
-    // 4 Destructible Obsidian Pillars (registered with Raycast Camera!)
+  _buildZone6ThroneHall() {
+    // Grand vaulted obsidian cathedral with cracked pillars & crimson-vs-sapphire rim lighting!
     for (const [px, pz] of [[236, -12], [236, 12], [254, -12], [254, 12]]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.55, 13, 8), this.mat.obsidianMagma);
-      p.position.set(px, this.floorY + 6.5, pz);
-      p.castShadow = true;
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 15, 8), this.mat.obsidianMagma);
+      p.position.set(px, this.floorY + 7.5, pz);
       this.group.add(p);
       this.colliders.push(p);
       this.destructiblePillars.push(p);
+      // Vaulted gothic overhead rib arch connecting North <-> South pillars
+      if (pz < 0) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.85, 8, 20, Math.PI).rotateY(Math.PI / 2), this.mat.obsidianRock);
+        rib.position.set(px, this.floorY + 14.5, 0);
+        this.group.add(rib);
+      }
     }
 
-    // Raised Obsidian Throne (shatters into debris in Final Demon Lord Phase 3!)
+    // Elevated Obsidian Demon Throne (shatters in Final Demon Lord Phase 3!)
     const throneGroup = new THREE.Group();
     throneGroup.position.set(259, this.floorY, 0);
-    const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.2, 1.2, 8), this.mat.obsidianMagma);
-    dais.position.y = 0.6;
-    throneGroup.add(dais);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5.8, 3.6), this.mat.obsidianMagma);
-    back.position.set(1.2, 3.4, 0);
-    throneGroup.add(back);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 3.8), this.mat.burnishedGold);
-    trim.position.set(1.2, 6.2, 0);
-    throneGroup.add(trim);
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.8, 1.35, 8), this.mat.obsidianRock);
+    dais.position.y = 0.68; throneGroup.add(dais);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.8, 4.0), this.mat.obsidianMagma);
+    back.position.set(1.2, 3.8, 0); throneGroup.add(back);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.45, 3.2, 5), this.mat.obsidianMagma);
+    hornL.position.set(1.2, 7.6, -1.7); hornL.rotation.x = -0.35; throneGroup.add(hornL);
+    const hornR = hornL.clone(); hornR.position.z = 1.7; hornR.rotation.x = 0.35; throneGroup.add(hornR);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.45, 4.2), this.mat.burnishedGold);
+    trim.position.set(1.2, 6.8, 0); throneGroup.add(trim);
     this.group.add(throneGroup);
     this.obsidianThrone = throneGroup;
 
-    // Crimson Abyssal Barrier indicator ring at Throne Hall entrance
-    this.throneBarrier = new THREE.Mesh(
-      new THREE.RingGeometry(4.0, 4.6, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    // Dramatic crimson rear rim vs cool sapphire entry rim lights
+    this._addGothicBrazier(260, -14, 'crimson', true);
+    this._addGothicBrazier(260, 14, 'crimson', true);
+    this._addGothicBrazier(231, -9, 'sapphire', true);
+    this._addGothicBrazier(231, 9, 'sapphire', false);
+
+    // Subtle ground sigil seal (replaces ugly bright flat floating ring!)
+    const sigil = new THREE.Mesh(
+      new THREE.RingGeometry(3.8, 4.25, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.36, side: THREE.DoubleSide, depthWrite: false })
     );
-    this.throneBarrier.position.set(230, this.floorY + 0.12, 0);
-    this.group.add(this.throneBarrier);
+    sigil.position.set(230, this.floorY + 0.08, 0);
+    this.group.add(sigil);
+    this.throneBarrier = sigil;
+
+    if (this.quarksVfx) {
+      this.quarksVfx.addDemonEmbers(new THREE.Vector3(250 + this.xOffset, this.floorY + 4.5, 0), 22, 16);
+    }
   }
 
   shatterThrone() {
     if (!this.throneIntact || !this.obsidianThrone) return;
     this.throneIntact = false;
-    // Scatter throne into dramatic angled debris slabs (Phase 3 — The Fallen Throne!)
     this.obsidianThrone.children.forEach((c, i) => {
-      c.position.x -= 2.2 + i * 1.1;
-      c.position.y = 0.5;
+      c.position.x -= 2.2 + i * 0.9;
+      c.position.y = 0.55;
       c.rotation.set(0.35 + i * 0.25, i * 0.9, 0.48);
     });
   }
@@ -210,18 +366,32 @@ export class DemonFortressInterior {
     if (!wallEntry || wallEntry.open) return false;
     wallEntry.open = true;
     wallEntry.mesh.visible = false;
-    const idx = this.colliders.indexOf(wallEntry.mesh);
-    if (idx !== -1) this.colliders.splice(idx, 1);
+    const idx = this.dynamicColliders.indexOf(wallEntry.mesh);
+    if (idx !== -1) this.dynamicColliders.splice(idx, 1);
+    const cIdx = this.colliders.indexOf(wallEntry.mesh);
+    if (cIdx !== -1) this.colliders.splice(cIdx, 1);
+    this.onDynamicColliderRemoved?.(wallEntry.mesh);
     return true;
   }
 
   update(dt, elapsedSec) {
     if (this.vaultGem) {
       this.vaultGem.rotation.y += dt * 1.6;
-      this.vaultGem.position.y = this.floorY + 1.65 + Math.sin(elapsedSec * 2.5) * 0.18;
+      this.vaultGem.position.y = this.floorY + 1.85 + Math.sin(elapsedSec * 2.5) * 0.18;
     }
     if (this.throneBarrier) {
-      this.throneBarrier.rotation.z += dt * 0.6;
+      this.throneBarrier.rotation.z += dt * 0.45;
+    }
+    if (this.ritualRing) {
+      this.ritualRing.rotation.z -= dt * 0.5;
+    }
+    if (this.gateVeil) {
+      this._gateVeilMat.opacity = 0.18 + Math.sin(elapsedSec * 2.4) * 0.06;
+    }
+    for (let i = 0; i < this.cages.length; i++) {
+      const c = this.cages[i];
+      c.mesh.rotation.z = Math.sin(elapsedSec * 0.9 + c.phase) * 0.06;
+      c.mesh.rotation.y += dt * 0.18;
     }
   }
 }

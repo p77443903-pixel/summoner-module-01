@@ -105,6 +105,216 @@ export class QuarksVFXSystem {
     embers.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(1.0, 0.9, 0.5, 0.0), 0]])));
     this.scene.add(embers.emitter);
     this.batchRenderer.addSystem(embers);
+
+    this._flameMatGold = new THREE.MeshBasicMaterial({
+      map: this.emberTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this._flameMatSapphire = new THREE.MeshBasicMaterial({
+      map: this.sparkTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this._moteMat = new THREE.MeshBasicMaterial({
+      map: this.sparkTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this._mistMat = mistMat;
+  }
+
+  /**
+   * Continuous royal brazier flame emitter (gold or sapphire) batched on GPU
+   */
+  addBrazierFlame(pos, colorType = 'gold', scale = 1.0) {
+    const isSapphire = colorType === 'sapphire';
+    const ps = new ParticleSystem({
+      duration: 2.0,
+      looping: true,
+      startLife: new IntervalValue(0.45, 0.95),
+      startSpeed: new IntervalValue(1.4 * scale, 3.0 * scale),
+      startSize: new IntervalValue(0.55 * scale, 1.05 * scale),
+      startColor: isSapphire
+        ? new ColorRange(new THREE.Vector4(0.55, 0.85, 1.0, 0.92), new THREE.Vector4(0.16, 0.36, 0.98, 0.0))
+        : new ColorRange(new THREE.Vector4(1.0, 0.84, 0.36, 0.95), new THREE.Vector4(0.92, 0.28, 0.08, 0.0)),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(9),
+      shape: new ConeEmitter({ radius: 0.28 * scale, angle: 0.22 }),
+      material: isSapphire ? this._flameMatSapphire : this._flameMatGold,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(pos.x, pos.y, pos.z);
+    ps.emitter.rotation.x = -Math.PI * 0.5;
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.8, 1.0, 0.45, 0.0), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
+  }
+
+  /**
+   * Soft rising healing motes for Queen Elara's Sanctuary sapphire fountain
+   */
+  addHealingMotes(pos, radius = 3.6) {
+    const ps = new ParticleSystem({
+      duration: 4.5,
+      looping: true,
+      startLife: new IntervalValue(2.0, 3.6),
+      startSpeed: new IntervalValue(0.8, 1.9),
+      startSize: new IntervalValue(0.24, 0.56),
+      startColor: new ColorRange(
+        new THREE.Vector4(0.58, 0.95, 1.0, 0.88),
+        new THREE.Vector4(0.96, 0.88, 0.55, 0.0)
+      ),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(12),
+      shape: new SphereEmitter({ radius, thickness: 0.9 }),
+      material: this._moteMat,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(pos.x, pos.y, pos.z);
+    ps.emitter.rotation.x = -Math.PI * 0.5;
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.35, 1.0, 0.75, 0.0), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
+  }
+
+  /**
+   * Rising glowing furnace sparks for Golden Kingdom Royal Forge
+   */
+  addForgeSparks(pos) {
+    const ps = new ParticleSystem({
+      duration: 3.0,
+      looping: true,
+      startLife: new IntervalValue(0.9, 1.9),
+      startSpeed: new IntervalValue(2.0, 4.6),
+      startSize: new IntervalValue(0.14, 0.34),
+      startColor: new ColorRange(
+        new THREE.Vector4(1.0, 0.86, 0.42, 1.0),
+        new THREE.Vector4(0.92, 0.24, 0.06, 0.0)
+      ),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(14),
+      shape: new ConeEmitter({ radius: 0.55, angle: 0.45 }),
+      material: this._flameMatGold,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(pos.x, pos.y, pos.z);
+    ps.emitter.rotation.x = -Math.PI * 0.5;
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(1.0, 0.85, 0.4, 0.0), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
+  }
+
+  /**
+   * Extra mist plume for multi-tier Celestial Waterfalls ledges
+   */
+  addWaterfallMist(pos, radius = 12, rate = 10) {
+    const ps = new ParticleSystem({
+      duration: 5.5,
+      looping: true,
+      startLife: new IntervalValue(2.0, 3.6),
+      startSpeed: new IntervalValue(1.8, 4.2),
+      startSize: new IntervalValue(5.5, 11.5),
+      startColor: new ColorRange(new THREE.Vector4(0.84, 0.94, 1.0, 0.24), new THREE.Vector4(0.65, 0.86, 1.0, 0.0)),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(rate),
+      shape: new SphereEmitter({ radius, thickness: 1 }),
+      material: this._mistMat,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(pos.x, pos.y, pos.z);
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.65, 1.0, 1.25, 1.5), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
+  }
+
+  /**
+   * Bioluminescent drifting fireflies for Sacred Lands Luminous Forest
+   */
+  addFireflies(center, radius = 82, rate = 20) {
+    const ps = new ParticleSystem({
+      duration: 7.0,
+      looping: true,
+      startLife: new IntervalValue(2.8, 5.2),
+      startSpeed: new IntervalValue(0.6, 1.8),
+      startSize: new IntervalValue(0.28, 0.62),
+      startColor: new ColorRange(
+        new THREE.Vector4(0.38, 0.88, 1.0, 0.92),
+        new THREE.Vector4(0.95, 0.84, 0.36, 0.0)
+      ),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(rate),
+      shape: new SphereEmitter({ radius, thickness: 0.9 }),
+      material: this._moteMat,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(center.x, center.y, center.z);
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.2, 1.0, 0.85, 0.0), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
+  }
+
+  /**
+   * Drifting violet-crimson spirit wisps for Demon Fortress Soul Prison
+   */
+  addSoulWisps(center, radius = 16, rate = 14) {
+    const ps = new ParticleSystem({
+      duration: 6.0,
+      looping: true,
+      startLife: new IntervalValue(2.2, 4.2),
+      startSpeed: new IntervalValue(0.6, 1.8),
+      startSize: new IntervalValue(0.32, 0.78),
+      startColor: new ColorRange(
+        new THREE.Vector4(0.68, 0.34, 1.0, 0.88),
+        new THREE.Vector4(0.86, 0.14, 0.28, 0.0)
+      ),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(rate),
+      shape: new SphereEmitter({ radius, thickness: 0.9 }),
+      material: this._moteMat,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(center.x, center.y, center.z);
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.25, 1.0, 0.8, 0.0), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
+  }
+
+  /**
+   * Rising volcanic embers localized inside Demon Fortress gothic halls
+   */
+  addDemonEmbers(center, radius = 26, rate = 14) {
+    const ps = new ParticleSystem({
+      duration: 5.5,
+      looping: true,
+      startLife: new IntervalValue(1.8, 3.6),
+      startSpeed: new IntervalValue(1.2, 3.2),
+      startSize: new IntervalValue(0.22, 0.52),
+      startColor: new ColorRange(
+        new THREE.Vector4(1.0, 0.55, 0.18, 0.92),
+        new THREE.Vector4(0.86, 0.12, 0.12, 0.0)
+      ),
+      worldSpace: true,
+      emissionOverTime: new ConstantValue(rate),
+      shape: new SphereEmitter({ radius, thickness: 0.9 }),
+      material: this._flameMatGold,
+      renderMode: RenderMode.BillBoard,
+    });
+    ps.emitter.position.set(center.x, center.y, center.z);
+    ps.emitter.rotation.x = -Math.PI * 0.5;
+    ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.9, 1.0, 0.5, 0.0), 0]])));
+    this.scene.add(ps.emitter);
+    this.batchRenderer.addSystem(ps);
+    return ps;
   }
 
   _spawnOneShotBurst(origin, { texture, colorA, colorB, count = 16, speed = [3, 9], size = [0.22, 0.52], life = [0.25, 0.55], additive = true, spread = 0.8 }) {

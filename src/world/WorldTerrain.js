@@ -116,17 +116,19 @@ export function getTerrainHeight(x, z) {
     h = THREE.MathUtils.lerp(11.0, h, THREE.MathUtils.smoothstep(edge, 0, 1));
   }
 
-  // BORDER — Ashen Frontier scarred battlefield + Watchtower ridge
-  if (x >= 140 && x < 240) {
+  // BORDER — Ashen Frontier scarred battlefield + Watchtower ridge (smoothly blended across x=124..148!)
+  if (x >= 124 && x < 240) {
+    const blendIn = THREE.MathUtils.smoothstep(x, 124, 148);
     const ridge = Math.abs(fbm(x * 0.015, z * 0.015, 3)) * 6.5;
-    h = 4.0 + ridge * 0.5;
+    let ah = 4.0 + ridge * 0.5;
     const wtDist = Math.hypot(x - WORLD_LANDMARKS.easternWatchtower.x, z - WORLD_LANDMARKS.easternWatchtower.z);
     if (wtDist < 32) {
-      h = THREE.MathUtils.lerp(18.0, h, THREE.MathUtils.smoothstep(wtDist, 14, 32));
+      ah = THREE.MathUtils.lerp(18.0, ah, THREE.MathUtils.smoothstep(wtDist, 14, 32));
     }
     if (z > 112 && z < 140) {
-      h = THREE.MathUtils.lerp(4.5, h, 0.85);
+      ah = THREE.MathUtils.lerp(4.5, ah, 0.85);
     }
+    h = THREE.MathUtils.lerp(h, ah, blendIn);
   }
 
   // Physical Molten Chasm separating Ashen Frontier from Demon Territory (X ≈ 248)
@@ -219,6 +221,8 @@ export class WorldTerrain {
     this.mat = materialLib.materials;
     this._buildContinentMesh();
     this._buildGrandSea();
+    this._buildGrandSeaCoastalCliffs();
+    this._buildFrostfangAlpineRing();
     this._buildMoltenChasmRiver();
   }
 
@@ -340,11 +344,11 @@ export class WorldTerrain {
   }
 
   _buildGrandSea() {
-    // Official Three.js Water addon for Grand Sea (#0F294A) with procedural normal map (100% offline!)
-    const seaGeo = new THREE.PlaneGeometry(1100, 340);
+    // Official Three.js Water addon for Grand Sea (#0F294A) with mobile-fast 256x256 reflection target
+    const seaGeo = new THREE.PlaneGeometry(1280, 420);
     this.grandSea = new Water(seaGeo, {
-      textureWidth: 512,
-      textureHeight: 512,
+      textureWidth: 256,
+      textureHeight: 256,
       waterNormals: this._buildWaterNormalTexture(256),
       sunDirection: new THREE.Vector3(0.45, 0.55, 0.42).normalize(),
       sunColor: 0xffe4b8,
@@ -353,9 +357,91 @@ export class WorldTerrain {
       fog: true,
     });
     this.grandSea.rotation.x = -Math.PI / 2;
-    this.grandSea.position.set(0, -4.5, 365);
+    this.grandSea.position.set(0, -4.5, 405);
     this.grandSea.name = 'GrandSea_Water';
+    // Skip extra full-scene reflection render pass when camera is far north of shoreline!
+    const origSeaRender = this.grandSea.onBeforeRender;
+    this.grandSea.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+      if (camera.position.z < 10) return;
+      origSeaRender.call(this, renderer, scene, camera, geometry, material, group);
+    };
     this.scene.add(this.grandSea);
+  }
+
+  _buildGrandSeaCoastalCliffs() {
+    // Sculpted rocky coastal cliffs framing the southern Grand Sea shoreline (InstancedMesh, no shadow cost)
+    const geo = new THREE.DodecahedronGeometry(14, 1);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+      const j = 1 + 0.22 * Math.sin(vx * 0.35 + vz * 0.28);
+      p.setXYZ(i, vx * j * 1.45, vy * j * 0.92, vz * j * 0.95);
+    }
+    geo.computeVertexNormals();
+
+    const count = 34;
+    const cliffs = new THREE.InstancedMesh(geo, this.mat.obsidianRock, count);
+    const d = new THREE.Object3D();
+    for (let i = 0; i < count; i++) {
+      const x = -475 + (i / (count - 1)) * 930;
+      const z = 222 + Math.sin(i * 1.7) * 14;
+      const y = getTerrainHeight(x, z) - 4.0 + Math.abs(Math.cos(i * 0.9)) * 7.5;
+      d.position.set(x, y, z);
+      d.rotation.set(i * 0.15, i * 1.1, 0.08);
+      d.scale.set(0.85 + (i % 4) * 0.38, 0.7 + (i % 3) * 0.45, 0.8 + (i % 3) * 0.28);
+      d.updateMatrix();
+      cliffs.setMatrixAt(i, d.matrix);
+    }
+    cliffs.instanceMatrix.needsUpdate = true;
+    cliffs.castShadow = false;
+    cliffs.receiveShadow = false;
+    cliffs.name = 'GrandSea_CoastalCliffs';
+    this.scene.add(cliffs);
+  }
+
+  _buildFrostfangAlpineRing() {
+    // Towering jagged snow-capped alpine peaks ringing the entire northern horizon!
+    const peakGeo = new THREE.ConeGeometry(46, 175, 7, 3);
+    const p = peakGeo.attributes.position;
+    const colors = new Float32Array(p.count * 3);
+    const cRock = new THREE.Color(0x3f4552);
+    const cSnow = new THREE.Color(0xc8d6e6);
+    const cTmp = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+      const t = (vy + 87.5) / 175;
+      const ridge = 1 + 0.24 * Math.sin(Math.atan2(vz, vx) * 5.0 + t * 4.0);
+      p.setXYZ(i, vx * ridge, vy, vz * ridge);
+      cTmp.copy(cRock).lerp(cSnow, THREE.MathUtils.smoothstep(t, 0.44, 0.78));
+      colors[i * 3] = cTmp.r;
+      colors[i * 3 + 1] = cTmp.g;
+      colors[i * 3 + 2] = cTmp.b;
+    }
+    peakGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    peakGeo.computeVertexNormals();
+    const peakMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.04,
+      envMapIntensity: 0.16,
+    });
+
+    const count = 22;
+    const peaks = new THREE.InstancedMesh(peakGeo, peakMat, count);
+    const d = new THREE.Object3D();
+    for (let i = 0; i < count; i++) {
+      const x = -520 + (i / (count - 1)) * 1020;
+      const z = -435 - (i % 3) * 32;
+      const sy = 0.85 + Math.abs(Math.sin(i * 1.43)) * 0.85;
+      d.position.set(x, 82 * sy, z);
+      d.rotation.set(0, i * 0.95, (i % 2 === 0 ? 1 : -1) * 0.04);
+      d.scale.set(1.0 + (i % 3) * 0.35, sy, 0.95 + (i % 2) * 0.3);
+      d.updateMatrix();
+      peaks.setMatrixAt(i, d.matrix);
+    }
+    peaks.instanceMatrix.needsUpdate = true;
+    peaks.name = 'Frostfang_AlpinePeaks';
+    this.scene.add(peaks);
   }
 
   updateWater(dt) {

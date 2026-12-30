@@ -9,9 +9,9 @@
 export const BALANCE_CONFIG = {
   // === Rendering & Performance Targets (M01-ART-001 Overexposure Fix) ===
   rendering: {
-    maxPixelRatio: 2.0,
+    maxPixelRatio: 1.5,
     toneMappingExposure: 0.85,
-    shadowMapSize: 2048,
+    shadowMapSize: 1024,
     bloomThreshold: 0.96,
     bloomStrength: 0.22,
     bloomRadius: 0.35,

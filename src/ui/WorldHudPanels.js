@@ -240,6 +240,12 @@ export class WorldHudPanels {
   }
 
   setActiveInteractable(item) {
+    const nextId = item ? item.id : null;
+    if (this._lastInteractId === nextId) {
+      this._activeInteractable = item;
+      return;
+    }
+    this._lastInteractId = nextId;
     this._activeInteractable = item;
     if (item) {
       this.interactBtn.textContent = item.label;

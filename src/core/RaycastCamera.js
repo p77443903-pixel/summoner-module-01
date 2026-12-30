@@ -41,6 +41,13 @@ export class RaycastCamera {
     this.setAngles(cfg.defaultYaw, cfg.defaultPitch, cfg.defaultDistance);
   }
 
+  setCollisionWorld(collisionWorld) {
+    this.collisionWorld = collisionWorld;
+    const targets = collisionWorld ? collisionWorld.getRayTargets() : this.colliders;
+    this.colliders = targets;
+    this.controls.colliderMeshes = targets;
+  }
+
   setColliders(meshes) {
     this.colliders = meshes;
     this.controls.colliderMeshes = meshes;
@@ -84,20 +91,25 @@ export class RaycastCamera {
 
     this.controls.moveTo(this._focusPoint.x, this._focusPoint.y, this._focusPoint.z, false);
 
-    // Extra BVH raycast safety pull-in so walls/pillars never block view
+    // Zero-alloc BVH first-hit raycast wall pull-in (smoothly pulls camera in front of walls!)
     this._wasBlocked = false;
-    if (this.colliders.length > 0) {
-      this._rayDir.subVectors(this.camera.position, this._focusPoint);
-      const dist = this._rayDir.length();
-      if (dist > 0.5) {
-        this._rayDir.normalize();
+    this._rayDir.subVectors(this.camera.position, this._focusPoint);
+    const dist = this._rayDir.length();
+    if (dist > 0.5) {
+      this._rayDir.normalize();
+      let hitDist = -1;
+      if (this.collisionWorld) {
+        hitDist = this.collisionWorld.raycastFirstHitDistance(this._focusPoint, this._rayDir, dist + cfg.collisionMargin);
+      } else if (this.colliders.length > 0) {
         this.raycaster.set(this._focusPoint, this._rayDir);
         this.raycaster.far = dist + cfg.collisionMargin;
         const hits = this.raycaster.intersectObjects(this.colliders, false);
-        if (hits.length > 0 && hits[0].distance < dist) {
-          this.controls.dollyTo(Math.max(cfg.minDistance * 0.7, hits[0].distance - cfg.collisionMargin), false);
-          this._wasBlocked = true;
-        }
+        if (hits.length > 0) hitDist = hits[0].distance;
+      }
+      if (hitDist > 0 && hitDist < dist) {
+        const pullDist = Math.max(1.2, hitDist - cfg.collisionMargin);
+        this.controls.dollyTo(pullDist, true);
+        this._wasBlocked = true;
       }
     }
 

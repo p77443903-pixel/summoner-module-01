@@ -277,7 +277,8 @@ export class DivineCovenantSystem {
   _spawnPulseOrb(fromAllyIndex, reverseToCaptain, colorMat, kind) {
     const ally = this.allies[fromAllyIndex];
     if (!ally) return;
-    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 1), colorMat);
+    if (!this._orbGeo) this._orbGeo = new THREE.OctahedronGeometry(0.13, 1);
+    const orb = new THREE.Mesh(this._orbGeo, colorMat);
     this.scene.add(orb);
     this.orbs.push({
       mesh: orb,
@@ -295,6 +296,8 @@ export class DivineCovenantSystem {
       this._spawnPulseOrb(i, false, this.charMat.emeraldGlow, 'hp');
       a.hp = Math.min(a.maxHp, a.hp + 165);
     });
+    // Reciprocal ally resource return pulse back to Captain!
+    setTimeout(() => this._spawnPulseOrb(1, true, this.mat.sapphireCore, 'return'), 420);
   }
 
   shareXP() {
@@ -303,6 +306,7 @@ export class DivineCovenantSystem {
       this._spawnPulseOrb(i, false, this.charMat.goldGlow, 'xp');
       a.xp = Math.min(100, a.xp + 22);
     });
+    setTimeout(() => this._spawnPulseOrb(2, true, this.mat.sapphireCore, 'return'), 420);
   }
 
   reinforceLink() {
@@ -331,23 +335,34 @@ export class DivineCovenantSystem {
   }
 
   getSquadSummary() {
-    return this.allies.map((a) => ({
-      id: a.id,
-      hpRatio: Math.max(0.1, a.hp / a.maxHp),
-    }));
+    if (!this._squadSummary) {
+      this._squadSummary = this.allies.map((a) => ({ id: a.id, hpRatio: 1 }));
+    }
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      this._squadSummary[i].hpRatio = Math.max(0.1, a.hp / a.maxHp);
+    }
+    return this._squadSummary;
   }
 
-  update(dt, elapsedSec, captainYaw, heightSampler = null) {
+  update(dt, elapsedSec, captainYaw, heightSampler = null, collisionWorld = null, activeTelegraphs = null) {
+    if (!this._capCore) {
+      this._capCore = new THREE.Vector3();
+      this._allyCore = new THREE.Vector3();
+      this._mid = new THREE.Vector3();
+      this._peerA = new THREE.Vector3();
+      this._peerB = new THREE.Vector3();
+    }
     this.tetherUniforms.uTime.value = elapsedSec;
     this.linkFlare = Math.max(0, this.linkFlare - dt * 1.4);
     this.tetherUniforms.uFlare.value = this.linkFlare;
 
-    const capCore = this.captain.getChestCoreWorldPos(new THREE.Vector3());
+    const capCore = this.captain.getChestCoreWorldPos(this._capCore);
     const cosY = Math.cos(captainYaw);
     const sinY = Math.sin(captainYaw);
 
-    const allyCore = new THREE.Vector3();
-    const mid = new THREE.Vector3();
+    const allyCore = this._allyCore;
+    const mid = this._mid;
 
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
@@ -358,18 +373,43 @@ export class DivineCovenantSystem {
       // Rotate wedge formation offset around Captain's facing yaw
       const ox = a.offset.x * cosY + a.offset.z * sinY;
       const oz = -a.offset.x * sinY + a.offset.z * cosY;
-      const tx = this.captain.root.position.x + ox;
-      const tz = this.captain.root.position.z + oz;
+      let tx = this.captain.root.position.x + ox;
+      let tz = this.captain.root.position.z + oz;
+
+      // Smart Squad AI: dodge smoothly OUT of active red boss/enemy telegraph circles!
+      if (activeTelegraphs && activeTelegraphs.length > 0) {
+        for (let t = 0; t < activeTelegraphs.length; t++) {
+          const tg = activeTelegraphs[t];
+          if (tg.shape !== 'circle') continue;
+          const ex = a.pos.x - tg.posX;
+          const ez = a.pos.z - tg.posZ;
+          const d = Math.hypot(ex, ez);
+          const safeR = tg.radius + 1.8;
+          if (d < safeR) {
+            const inv = d > 0.05 ? 1 / d : 1;
+            const nx = d > 0.05 ? ex * inv : (i % 2 === 0 ? 1 : -1);
+            const nz = d > 0.05 ? ez * inv : 0;
+            tx = tg.posX + nx * (safeR + 1.5);
+            tz = tg.posZ + nz * (safeR + 1.5);
+            break;
+          }
+        }
+      }
 
       const dx = tx - a.pos.x;
       const dz = tz - a.pos.z;
       const moveDist = Math.hypot(dx, dz);
       const speed = Math.min(1, moveDist * 1.8);
 
-      a.pos.x += dx * Math.min(1, dt * 4.2);
-      a.pos.z += dz * Math.min(1, dt * 4.2);
+      a.pos.x += dx * Math.min(1, dt * 4.8);
+      a.pos.z += dz * Math.min(1, dt * 4.8);
       const groundY = heightSampler ? heightSampler(a.pos.x, a.pos.z) : this.captain.root.position.y;
-      a.root.position.set(a.pos.x, groundY, a.pos.z);
+      a.pos.y = groundY;
+      // Prevent squadmates from clipping through walls/pillars!
+      if (collisionWorld) {
+        collisionWorld.resolveCapsuleXZ(a.pos, 0.36, 1.75);
+      }
+      a.root.position.copy(a.pos);
 
       const targetYaw = moveDist > 0.25 ? Math.atan2(dx, dz) : captainYaw;
       let diff = targetYaw - a.yaw;
@@ -413,7 +453,7 @@ export class DivineCovenantSystem {
       tEntry.geo.attributes.position.needsUpdate = true;
     }
 
-    // Animate travelling sharing pulse orbs along tethers
+    // Animate travelling sharing pulse orbs along tethers (zero allocations!)
     for (let i = this.orbs.length - 1; i >= 0; i--) {
       const o = this.orbs[i];
       o.t += dt * o.speed;
@@ -423,8 +463,8 @@ export class DivineCovenantSystem {
         continue;
       }
       if (o.targetAlly) {
-        const peerA = new THREE.Vector3();
-        const peerB = new THREE.Vector3();
+        const peerA = this._peerA;
+        const peerB = this._peerB;
         o.ally.core.getWorldPosition(peerA);
         o.targetAlly.core.getWorldPosition(peerB);
         mid.addVectors(peerA, peerB).multiplyScalar(0.5);

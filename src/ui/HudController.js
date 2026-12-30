@@ -186,18 +186,23 @@ export class HudController {
     });
   }
 
-  _syncBars() {
-    if (this.hpFill && this.hpText) {
+  _syncBars(force = false) {
+    const hpInt = Math.round(this.hp);
+    const enInt = Math.round(this.energy);
+    if (this.hpFill && this.hpText && (force || hpInt !== this._lastHpInt)) {
+      this._lastHpInt = hpInt;
       const pct = Math.max(0, Math.min(100, (this.hp / this.maxHp) * 100));
       this.hpFill.style.width = `${pct}%`;
-      this.hpText.textContent = `${Math.round(this.hp)} / ${this.maxHp}`;
+      this.hpText.textContent = `${hpInt} / ${this.maxHp}`;
     }
-    if (this.xpFill && this.xpText) {
+    if (this.xpFill && this.xpText && (force || enInt !== this._lastEnInt)) {
+      this._lastEnInt = enInt;
       const epct = Math.max(0, Math.min(100, this.energy));
       this.xpFill.style.width = `${epct}%`;
-      this.xpText.textContent = `DIVINE ENERGY · ${Math.round(epct)}%`;
+      this.xpText.textContent = `DIVINE ENERGY · ${enInt}%`;
     }
-    if (this.goldValue) {
+    if (this.goldValue && (force || this.gold !== this._lastGold)) {
+      this._lastGold = this.gold;
       this.goldValue.textContent = String(this.gold);
     }
   }
@@ -213,17 +218,24 @@ export class HudController {
   }
 
   updateSquadBars(summary = []) {
-    summary.forEach((ally, i) => {
-      const el = document.getElementById(`ally-bar-${i}`);
-      if (el) el.style.width = `${Math.round(ally.hpRatio * 100)}%`;
-    });
+    if (!this._allyBarEls) {
+      this._allyBarEls = [0, 1, 2].map((i) => document.getElementById(`ally-bar-${i}`));
+      this._lastAllyPcts = [-1, -1, -1];
+    }
+    for (let i = 0; i < summary.length; i++) {
+      const pct = Math.round(summary[i].hpRatio * 100);
+      if (this._allyBarEls[i] && pct !== this._lastAllyPcts[i]) {
+        this._lastAllyPcts[i] = pct;
+        this._allyBarEls[i].style.width = `${pct}%`;
+      }
+    }
   }
 
   grantAllyReturn() {
     this.hp = Math.min(this.maxHp, this.hp + BALANCE_CONFIG.covenant.allyReturnPotionHeal);
     this.energy = Math.min(100, this.energy + BALANCE_CONFIG.covenant.allyReturnManaGain);
     this.gold += BALANCE_CONFIG.covenant.allyReturnGoldBonus;
-    this._syncBars();
+    this._syncBars(true);
   }
 
   syncWorldStatus(worldState) {
@@ -242,7 +254,7 @@ export class HudController {
   healFullSquad() {
     this.hp = this.maxHp;
     this.energy = 100;
-    this._syncBars();
+    this._syncBars(true);
   }
 
   applyHazardDamage(amount) {
@@ -257,9 +269,13 @@ export class HudController {
   }
 
   update(dt) {
-    // Gentle passive energy recharge matching balanceConfig
+    // Passive energy recharge throttled to ~6 Hz DOM writes (zero per-frame style thrash!)
     if (this.energy < 100) {
       this.energy = Math.min(100, this.energy + dt * 4.5);
+    }
+    this._uiSyncAccum = (this._uiSyncAccum || 0) + dt;
+    if (this._uiSyncAccum >= 0.16) {
+      this._uiSyncAccum = 0;
       this._syncBars();
     }
   }

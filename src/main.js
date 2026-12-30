@@ -7,6 +7,7 @@ import { createCharacterMaterials } from './graphics/CharacterMaterials.js';
 import { EnginePipeline } from './graphics/EnginePipeline.js';
 import { QuarksVFXSystem } from './graphics/QuarksVFXSystem.js';
 import { RaycastCamera } from './core/RaycastCamera.js';
+import { CollisionWorld } from './core/CollisionWorld.js';
 import { CharacterPhysics } from './core/CharacterPhysics.js';
 import { SelectionSystem } from './core/SelectionSystem.js';
 import { HudController } from './ui/HudController.js';
@@ -30,11 +31,11 @@ import { CombatManager } from './enemies/CombatManager.js';
  * SUMMONER — Module 01: GOD Character + Gold Arena (Realism Libraries Integrated)
  * Active open-source integrations:
  *  - pmndrs/postprocessing     -> EnginePipeline.js (EffectComposer, BloomEffect, SMAAEffect, ACES_FILMIC, Vignette)
- *  - gkjohnson/three-mesh-bvh  -> WorldTerrain.js + RaycastCamera.js (BVH trees + accelerated raycasting)
+ *  - gkjohnson/three-mesh-bvh  -> CollisionWorld.js + WorldTerrain.js + RaycastCamera.js (Single Merged BVH + shapecast)
  *  - Alchemist0823/three.quarks-> QuarksVFXSystem.js + CombatVFX.js (BatchedRenderer GPU particles)
  *  - yomotsu/camera-controls   -> RaycastCamera.js (damped 3rd-person RPG camera + colliderMeshes)
- *  - yomotsu/meshwalk          -> CharacterPhysics.js (smooth acceleration, slope snapping, dodge-roll)
- *  - three-custom-shader-material -> PBRMaterialLibrary.js (pulsing armor runes, lava veins, foliage wind sway)
+ *  - yomotsu/meshwalk          -> CharacterPhysics.js (sub-stepped capsule-vs-BVH sliding, slope limit, dodge-roll)
+ *  - three-custom-shader-material -> PBRMaterialLibrary.js (pulsing armor runes, lava veins, foliage wind sway, royal banners)
  *  - Three.js official addons  -> Sky, Water, RGBELoader, PMREMGenerator, GLTFLoader, DRACOLoader
  */
 
@@ -52,13 +53,31 @@ const vfx = new CombatVFX(engine.scene, materialLib, quarksVfx);
 
 // 1. Build 1000x1000 BVH-Accelerated Gold Arena World + Three.js Water Grand Sea
 const worldTerrain = new WorldTerrain(engine.scene, materialLib);
-const sacredLands = new SacredLandsBuilder(engine.scene, materialLib, charMat);
-const goldenKingdom = new GoldenKingdomBuilder(engine.scene, materialLib, charMat);
+const sacredLands = new SacredLandsBuilder(engine.scene, materialLib, charMat, quarksVfx);
+const goldenKingdom = new GoldenKingdomBuilder(engine.scene, materialLib, charMat, quarksVfx);
 const ashenDemon = new AshenAndDemonBuilder(engine.scene, materialLib, charMat);
-const fortress = new DemonFortressInterior(engine.scene, materialLib);
+const fortress = new DemonFortressInterior(engine.scene, materialLib, quarksVfx);
 const mercSquad = new MercenarySquad(engine.scene, materialLib, charMat);
 
-const getGroundY = (x, z) => (x >= 342 ? fortress.floorY : getTerrainHeight(x, z));
+// Ensure all nested group matrices are final before merging into the single BVH collider!
+engine.scene.updateMatrixWorld(true);
+
+const staticWorldColliders = [
+  ...sacredLands.colliders,
+  ...goldenKingdom.colliders,
+  ...ashenDemon.colliders,
+  ...fortress.colliders,
+];
+const collisionWorld = new CollisionWorld(staticWorldColliders, fortress.dynamicColliders);
+fortress.onDynamicColliderRemoved = (mesh) => collisionWorld.removeDynamicCollider(mesh);
+
+const getGroundY = (x, z) => {
+  if (x >= 342) return fortress.floorY;
+  const base = getTerrainHeight(x, z);
+  const keepY = goldenKingdom.getElevatedFloorY ? goldenKingdom.getElevatedFloorY(x, z, base) : base;
+  const templeY = sacredLands.getElevatedFloorY ? sacredLands.getElevatedFloorY(x, z, base) : base;
+  return Math.max(base, keepY, templeY);
+};
 
 const allInteractables = [
   ...sacredLands.interactables,
@@ -67,10 +86,10 @@ const allInteractables = [
   ...fortress.interactables,
 ];
 
-// 2. Spawn GOD Character + meshwalk CharacterPhysics controller
+// 2. Spawn GOD Character + sub-stepped Capsule-vs-BVH CharacterPhysics controller
 const spawn = WORLD_LANDMARKS.playerSpawn;
 const playerPos = new THREE.Vector3(spawn.x, getGroundY(spawn.x, spawn.z), spawn.z);
-const physics = new CharacterPhysics(playerPos, getGroundY, null);
+const physics = new CharacterPhysics(playerPos, getGroundY, collisionWorld);
 let playerYaw = Math.PI * 0.42;
 
 const godRig = new GodCharacterRig(materialLib, charMat);
@@ -106,6 +125,8 @@ const covenant = new DivineCovenantSystem(engine.scene, godRig, materialLib, cha
 // 3. Boss & Endgame UI + Combat Manager (16 Enemies + 4 Bosses)
 let gameEnded = false;
 let inLobby = true;
+let hitStopTimer = 0;
+let camShakeTimer = 0;
 
 const bossUi = new BossAndEndgameUI({
   onFinalCovenant: () => {
@@ -121,6 +142,12 @@ const combatManager = new CombatManager(
   engine.scene, materialLib, charMat, fortress, vfx, sfx, bossUi,
   {
     onToast: (msg) => hud.showToast(msg),
+    onHitJuice: (heavy) => {
+      if (heavy) {
+        hitStopTimer = 0.04; // Crisp 40ms heavy impact hit-stop!
+        camShakeTimer = 0.18;
+      }
+    },
     onEnemyKilled: (enemy) => {
       worldState.gold += enemy.gold;
       quarksVfx.spawnSwordSparks(enemy.pos, true);
@@ -144,6 +171,7 @@ const combatManager = new CombatManager(
     },
     onPlayerHit: (dmg) => {
       if (gameEnded) return;
+      camShakeTimer = Math.max(camShakeTimer, 0.12);
       if (hud.applyCombatDamage(dmg)) {
         gameEnded = true;
         for (const m of worldState.getLivingMercs()) {
@@ -155,20 +183,9 @@ const combatManager = new CombatManager(
   }
 );
 
-// Build BVH trees on static world colliders & attach to yomotsu/camera-controls
-const worldColliders = [
-  ...sacredLands.colliders,
-  ...goldenKingdom.colliders,
-  ...ashenDemon.colliders,
-  ...fortress.colliders,
-];
-worldColliders.forEach((m) => {
-  if (m.geometry && !m.geometry.boundsTree && typeof m.geometry.computeBoundsTree === 'function') {
-    m.geometry.computeBoundsTree();
-  }
-});
-
-const raycastCamera = new RaycastCamera(engine.camera, canvas, worldColliders);
+// Attach single merged BVH CollisionWorld directly to third-person camera!
+const raycastCamera = new RaycastCamera(engine.camera, canvas, collisionWorld.getRayTargets());
+raycastCamera.setCollisionWorld(collisionWorld);
 raycastCamera.setTarget(playerPos);
 raycastCamera.transitionToLookAt(
   new THREE.Vector3(spawn.x + 5.6, getGroundY(spawn.x, spawn.z) + 2.55, spawn.z + 4.4),
@@ -396,12 +413,71 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
+// Lightweight toggleable Perf Verification Badge (FPS, Draw Calls, BVH Colliders — press F3 or tap to toggle)
+const perfBadge = document.createElement('div');
+perfBadge.id = 'perf-badge';
+perfBadge.title = 'Click or press F3 to toggle performance stats';
+perfBadge.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:40;padding:3px 8px;border-radius:6px;background:rgba(10,14,24,0.68);border:1px solid rgba(212,164,70,0.45);color:#e5d9b8;font:600 10px/1.3 monospace;letter-spacing:0.04em;cursor:pointer;pointer-events:auto;backdrop-filter:blur(4px);user-select:none;';
+perfBadge.textContent = `FPS -- · DC -- · BVH ${collisionWorld.getColliderCount()}`;
+let perfExpanded = true;
+perfBadge.addEventListener('click', () => {
+  perfExpanded = !perfExpanded;
+  perfBadge.style.opacity = perfExpanded ? '0.92' : '0.32';
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'F3') {
+    e.preventDefault();
+    perfBadge.style.display = perfBadge.style.display === 'none' ? 'block' : 'none';
+  }
+});
+document.body.appendChild(perfBadge);
+
 let lastTime = performance.now();
 let elapsedSec = 0;
+let minimapAccum = 0;
+let squadHudAccum = 0;
+let fpsFrames = 0;
+let fpsAccum = 0;
+let currentFps = 60;
+let lastDrawCalls = 0;
+const _barrierOut = { x: 0, z: 0 };
+
+function barrierCheckFn(oldX, oldZ, nextX, nextZ, out = _barrierOut) {
+  const inFlankLane = nextZ > 112 && nextZ < 142;
+  if (!worldState.demonBridgeOpen && !inFlankLane && nextX > 234 && oldX <= 236) {
+    hud.showToast('BRIDGE SEALED · BREAK 3 WARD-STONES OR USE SOUTH CANYON FLANK');
+    out.x = oldX;
+    out.z = nextZ;
+    return out;
+  }
+  if (inFlankLane && nextX > 240 && !worldState.flankRouteDiscovered) {
+    worldState.flankRouteDiscovered = true;
+    hud.showToast('HIDDEN CANYON FLANK DISCOVERED');
+  }
+  out.x = nextX;
+  out.z = nextZ;
+  return out;
+}
+
+function updatePerfBadge(rawDt) {
+  fpsFrames++;
+  fpsAccum += rawDt;
+  if (fpsAccum >= 0.5) {
+    currentFps = Math.round(fpsFrames / fpsAccum);
+    lastDrawCalls = engine.renderer.info.render.calls;
+    fpsFrames = 0;
+    fpsAccum = 0;
+    if (perfExpanded && perfBadge.style.display !== 'none') {
+      perfBadge.textContent = `FPS ${currentFps} · DC ${lastDrawCalls} · BVH ${collisionWorld.getColliderCount()} (${collisionWorld.triangleCount}t)`;
+    }
+  }
+}
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min((now - lastTime) * 0.001, 0.05);
+  const rawDt = Math.max(0.0001, (now - lastTime) * 0.001);
+  // Strict delta clamp <= 0.033 prevents wall tunneling on frame spikes!
+  const dt = Math.min(rawDt, 0.033);
   lastTime = now;
   elapsedSec += dt;
 
@@ -411,20 +487,19 @@ function animate(now) {
     godRig.root.position.set(spawn.x, getGroundY(spawn.x, spawn.z) + 0.72, spawn.z);
     godRig.root.rotation.y = playerYaw;
     if (lobbyPedestal) lobbyPedestal.rotation.y = Math.sin(elapsedSec * 0.4) * 0.08;
-    raycastCamera.transitionToLookAt(
-      new THREE.Vector3(spawn.x + 5.6, getGroundY(spawn.x, spawn.z) + 2.55, spawn.z + 4.4),
-      new THREE.Vector3(spawn.x + 1.15, getGroundY(spawn.x, spawn.z) + 1.85, spawn.z),
-      false
-    );
     raycastCamera.controls.update(dt);
     engine.followShadowTarget(playerPos);
     materialLib.update(elapsedSec);
     worldTerrain.updateWater(dt);
+    sacredLands.updateWater?.(dt);
+    goldenKingdom.updateWater?.(dt);
     sacredLands.update(dt, elapsedSec, worldState);
+    goldenKingdom.update(dt, elapsedSec);
     animCtrl.update(dt, elapsedSec, 0);
-    covenant.update(dt, elapsedSec, playerYaw, getGroundY);
+    covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt);
     engine.render();
+    updatePerfBadge(rawDt);
     return;
   }
 
@@ -434,8 +509,8 @@ function animate(now) {
     const tPos = WORLD_LANDMARKS.godTemple;
     const ang = ritualElapsed * 0.52;
     raycastCamera.transitionToLookAt(
-      new THREE.Vector3(tPos.x + Math.cos(ang) * 26, getGroundY(tPos.x, tPos.z) + 14 + Math.sin(ritualElapsed * 0.4) * 3, tPos.z + Math.sin(ang) * 26),
-      new THREE.Vector3(tPos.x, getGroundY(tPos.x, tPos.z) + 6, tPos.z),
+      _ritualCamPos.set(tPos.x + Math.cos(ang) * 26, getGroundY(tPos.x, tPos.z) + 14 + Math.sin(ritualElapsed * 0.4) * 3, tPos.z + Math.sin(ang) * 26),
+      _ritualLookPos.set(tPos.x, getGroundY(tPos.x, tPos.z) + 6, tPos.z),
       true
     );
     raycastCamera.controls.update(dt);
@@ -450,16 +525,20 @@ function animate(now) {
     engine.followShadowTarget(playerPos);
     materialLib.update(elapsedSec);
     worldTerrain.updateWater(dt);
+    sacredLands.updateWater?.(dt);
+    goldenKingdom.updateWater?.(dt);
     sacredLands.update(dt, elapsedSec, worldState);
+    goldenKingdom.update(dt, elapsedSec);
     animCtrl.update(dt, elapsedSec, 0);
-    covenant.update(dt, elapsedSec, playerYaw, getGroundY);
+    covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt);
     vfx.update(dt);
     engine.render();
+    updatePerfBadge(rawDt);
     return;
   }
 
-  // Smooth meshwalk-backed movement + dodge-roll
+  // Smooth sub-stepped Capsule-vs-BVH movement + dodge-roll
   let ix = hud.moveInput.x;
   let iy = hud.moveInput.y;
   if (keys.has('w') || keys.has('arrowup')) iy -= 1;
@@ -489,19 +568,8 @@ function animate(now) {
     dt,
     isMoving ? moveVec : null,
     maxSpeed,
-    { minX: -470, maxX: 468, minZ: -240, maxZ: 225 },
-    (oldX, oldZ, nextX, nextZ) => {
-      const inFlankLane = nextZ > 112 && nextZ < 142;
-      if (!worldState.demonBridgeOpen && !inFlankLane && nextX > 234 && oldX <= 236) {
-        hud.showToast('BRIDGE SEALED · BREAK 3 WARD-STONES OR USE SOUTH CANYON FLANK');
-        return { x: oldX, z: nextZ };
-      }
-      if (inFlankLane && nextX > 240 && !worldState.flankRouteDiscovered) {
-        worldState.flankRouteDiscovered = true;
-        hud.showToast('HIDDEN CANYON FLANK DISCOVERED');
-      }
-      return { x: nextX, z: nextZ };
-    }
+    WORLD_BOUNDS,
+    barrierCheckFn
   );
   playerPos.copy(physRes.position);
   godRig.root.position.copy(playerPos);
@@ -518,7 +586,8 @@ function animate(now) {
     hud.syncWorldStatus(worldState);
   }
 
-  for (const plate of sacredLands.plates) {
+  for (let i = 0; i < sacredLands.plates.length; i++) {
+    const plate = sacredLands.plates[i];
     if (!plate.active && playerPos.distanceTo(plate.pos) < 3.6) {
       plate.active = true;
       plate.mat.emissiveIntensity = 2.0;
@@ -531,21 +600,24 @@ function animate(now) {
 
   hazardCooldown = Math.max(0, hazardCooldown - dt);
   if (hazardCooldown <= 0 && !gameEnded) {
-    for (const tr of sacredLands.traps) {
+    for (let i = 0; i < sacredLands.traps.length; i++) {
+      const tr = sacredLands.traps[i];
       if (tr.armed && playerPos.distanceTo(tr.pos) < 3.0) {
         hud.applyHazardDamage(animCtrl.isGuarding ? 18 : 65);
         hud.showToast(animCtrl.isGuarding ? 'GUARDIAN TRAP BLOCKED' : 'GUARDIAN TRAP HIT');
         hazardCooldown = 1.1;
       }
     }
-    for (const sv of ashenDemon.sporeVents) {
+    for (let i = 0; i < ashenDemon.sporeVents.length; i++) {
+      const sv = ashenDemon.sporeVents[i];
       if (playerPos.distanceTo(sv.pos) < sv.radius) {
         hud.applyHazardDamage(animCtrl.isGuarding ? 12 : 42);
         hud.showToast('TOXIC SPORE VENT');
         hazardCooldown = 1.0;
       }
     }
-    for (const ft of fortress.traps) {
+    for (let i = 0; i < fortress.traps.length; i++) {
+      const ft = fortress.traps[i];
       if (playerPos.distanceTo(ft.pos) < ft.radius) {
         hud.applyHazardDamage(animCtrl.isGuarding ? 15 : 48);
         hud.showToast(ft.type === 'magma' ? 'MAGMA TRENCH!' : 'SOUL-SNARE RUNE!');
@@ -556,7 +628,8 @@ function animate(now) {
 
   let nearest = null;
   let bestDist = Infinity;
-  for (const it of allInteractables) {
+  for (let i = 0; i < allInteractables.length; i++) {
+    const it = allInteractables[i];
     if (it.type === 'chest' && (worldState.openedChests.has(it.ref.id) || it.ref.unlocked === false)) continue;
     if (it.type === 'ritual' && worldState.templeRitualComplete) continue;
     if (it.type === 'watchtower' && worldState.watchtowerClaimed) continue;
@@ -573,29 +646,60 @@ function animate(now) {
   engine.altarLight.intensity = 8 + Math.sin(elapsedSec * 2.1) * 1.5 + altarPulse * 14;
   engine.followShadowTarget(playerPos);
 
+  // Crisp 40ms hit-stop freeze on heavy sword finishers, parries & boss stagger breaks!
+  if (hitStopTimer > 0) {
+    hitStopTimer = Math.max(0, hitStopTimer - dt);
+    engine.render();
+    updatePerfBadge(rawDt);
+    return;
+  }
+
   materialLib.update(elapsedSec);
   worldTerrain.updateWater(dt);
+  sacredLands.updateWater?.(dt);
+  goldenKingdom.updateWater?.(dt);
   sacredLands.update(dt, elapsedSec, worldState);
   goldenKingdom.update(dt, elapsedSec);
   ashenDemon.update(dt, elapsedSec, worldState);
   fortress.update(dt, elapsedSec);
-  mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones);
+  mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones, collisionWorld);
   animCtrl.update(dt, elapsedSec, speedRatio);
-  covenant.update(dt, elapsedSec, playerYaw, getGroundY);
-  combatManager.update(dt, elapsedSec, playerPos, animCtrl.isGuarding, animCtrl.parryWindowTimer > 0, engine.camera);
+  covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld, combatManager.getActiveTelegraphs());
+  combatManager.update(dt, elapsedSec, playerPos, animCtrl.isGuarding, animCtrl.parryWindowTimer > 0, engine.camera, collisionWorld);
   quarksVfx.update(dt);
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
 
   raycastCamera.setTarget(playerPos);
   raycastCamera.update(dt);
+  if (camShakeTimer > 0) {
+    camShakeTimer = Math.max(0, camShakeTimer - dt);
+    const amp = camShakeTimer * 1.1;
+    engine.camera.position.x += (Math.random() - 0.5) * amp;
+    engine.camera.position.y += (Math.random() - 0.5) * amp * 0.7;
+  }
 
   hud.update(dt);
-  hud.updateSquadBars(covenant.getSquadSummary());
-  worldHud.drawMinimap(playerPos, playerYaw, covenant.allies, combatManager.bosses);
+
+  // Throttled HUD & Minimap updates (6 Hz squad bars, 10 Hz minimap canvas blit — zero 60Hz thrash!)
+  squadHudAccum += dt;
+  if (squadHudAccum >= 0.16) {
+    squadHudAccum = 0;
+    hud.updateSquadBars(covenant.getSquadSummary());
+  }
+  minimapAccum += dt;
+  if (minimapAccum >= 0.1) {
+    minimapAccum = 0;
+    worldHud.drawMinimap(playerPos, playerYaw, covenant.allies, combatManager.bosses);
+  }
 
   engine.render();
+  updatePerfBadge(rawDt);
 }
+
+const WORLD_BOUNDS = { minX: -470, maxX: 468, minZ: -240, maxZ: 225 };
+const _ritualCamPos = new THREE.Vector3();
+const _ritualLookPos = new THREE.Vector3();
 
 window.__SUMMONER_STAGE__ = {
   teleportTo: (x, z) => {
@@ -603,11 +707,29 @@ window.__SUMMONER_STAGE__ = {
     physics.teleport(p);
     playerPos.copy(p);
   },
+  getPlayerPosition: () => ({ x: playerPos.x, y: playerPos.y, z: playerPos.z }),
+  getPerfStats: () => ({
+    fps: currentFps,
+    drawCalls: engine.renderer.info.render.calls,
+    triangles: engine.renderer.info.render.triangles,
+    colliders: collisionWorld.getColliderCount(),
+    bvhTriangles: collisionWorld.triangleCount,
+  }),
+  testWallPush: (x, z, dx, dz, steps = 12) => {
+    const start = new THREE.Vector3(x, getGroundY(x, z), z);
+    physics.teleport(start);
+    const dir = new THREE.Vector3(dx, 0, dz).normalize();
+    let contacts = 0;
+    for (let i = 0; i < steps; i++) {
+      contacts += physics.update(0.033, dir, 22.0, WORLD_BOUNDS, barrierCheckFn).wallContacts;
+    }
+    return { x: physics.controller.position.x, y: physics.controller.position.y, z: physics.controller.position.z, contacts };
+  },
   loadHDREnvironment: (url) => engine.loadHDREnvironment(url),
   loadCharacterModel: (url, dracoPath) => godRig.loadCharacterModel(url, dracoPath),
   getLibrariesStatus: () => ({
     postprocessing: !!engine.bloomPass && !!engine.smaaEffect && !!engine.vignetteEffect,
-    threeMeshBvh: !!worldTerrain.terrainMesh.geometry.boundsTree,
+    threeMeshBvh: !!collisionWorld.mergedMesh?.geometry?.boundsTree && !!worldTerrain.terrainMesh.geometry.boundsTree,
     threeQuarks: !!quarksVfx.batchRenderer,
     cameraControls: !!raycastCamera.controls,
     meshwalk: !!physics.controller,

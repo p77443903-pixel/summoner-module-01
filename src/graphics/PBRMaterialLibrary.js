@@ -16,12 +16,13 @@ function createCanvas(size = 512) {
   return { canvas, ctx: canvas.getContext('2d') };
 }
 
-function finalizeTexture(canvas, { isColor = true, repeat = [1, 1], anisotropy = 8 } = {}) {
+function finalizeTexture(canvas, { isColor = true, repeat = [1, 1], anisotropy = 4 } = {}) {
+  const isMob = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat[0], repeat[1]);
-  tex.anisotropy = anisotropy;
+  tex.anisotropy = isMob ? 1 : Math.min(4, anisotropy);
   if (isColor) {
     tex.colorSpace = THREE.SRGBColorSpace;
   }

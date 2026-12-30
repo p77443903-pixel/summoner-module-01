@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 import { buildWaterNormalTexture } from '../graphics/PBRMaterialLibrary.js';
+import { IS_MOBILE_GPU } from '../graphics/EnginePipeline.js';
 import { buildRoyalDivineSword, buildArcaneStaff } from '../characters/WeaponForge.js';
 
 /**
@@ -140,18 +141,17 @@ export class GoldenKingdomBuilder {
     return g;
   }
 
-  _addBrazierAt(x, y, z, colorType = 'gold', addLight = false, scale = 1.0) {
+  _addBrazierAt(x, y, z, colorType = 'gold', _addLight = false, scale = 1.0) {
     const stand = new THREE.Mesh(
       new THREE.LatheGeometry([
         new THREE.Vector2(0, 0), new THREE.Vector2(0.8 * scale, 0),
         new THREE.Vector2(0.45 * scale, 0.5 * scale), new THREE.Vector2(0.32 * scale, 1.4 * scale),
         new THREE.Vector2(0.85 * scale, 1.9 * scale), new THREE.Vector2(0.96 * scale, 2.25 * scale),
         new THREE.Vector2(0.75 * scale, 2.25 * scale), new THREE.Vector2(0.2 * scale, 1.75 * scale),
-      ], 12),
+      ], 10),
       this.mat.darkBronze
     );
     stand.position.set(x, y, z);
-    stand.castShadow = true;
     this.group.add(stand);
 
     const coalMat = colorType === 'sapphire'
@@ -165,11 +165,6 @@ export class GoldenKingdomBuilder {
 
     if (this.quarksVfx) {
       this.quarksVfx.addBrazierFlame(new THREE.Vector3(x, y + 2.25 * scale, z), colorType, scale);
-    }
-    if (addLight) {
-      const pl = new THREE.PointLight(colorType === 'sapphire' ? 0x60a5fa : 0xffa84c, 7, 26, 2);
-      pl.position.set(x, y + 3.1 * scale, z);
-      this.group.add(pl);
     }
   }
 
@@ -548,27 +543,34 @@ export class GoldenKingdomBuilder {
     g.add(basinOuter);
     this.colliders.push(basinOuter);
 
-    const fountainWater = new Water(new THREE.CircleGeometry(3.55, 24), {
-      textureWidth: 128,
-      textureHeight: 128,
-      waterNormals: buildWaterNormalTexture(128),
-      sunDirection: new THREE.Vector3(0.45, 0.55, 0.42).normalize(),
-      sunColor: 0xdff2ff,
-      waterColor: 0x1d4ed8,
-      distortionScale: 1.4,
-      fog: true,
-    });
-    fountainWater.rotation.x = -Math.PI / 2;
-    fountainWater.position.y = 1.06;
-    fountainWater.name = 'ElaraSanctuary_HealingFountain';
-    // Skip full-scene reflection render pass when camera is far from Queen Elara's Sanctuary
-    const origFountainRender = fountainWater.onBeforeRender;
-    const fxRef = fx, fzRef = fz;
-    fountainWater.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-      const dSq = (camera.position.x - fxRef) ** 2 + (camera.position.z - fzRef) ** 2;
-      if (dSq > 105 * 105) return;
-      origFountainRender.call(this, renderer, scene, camera, geometry, material, group);
-    };
+    let fountainWater;
+    if (IS_MOBILE_GPU) {
+      fountainWater = new THREE.Mesh(new THREE.CircleGeometry(3.55, 20), this.mat.celestialPool);
+      fountainWater.rotation.x = -Math.PI / 2;
+      fountainWater.position.y = 1.06;
+      fountainWater.name = 'ElaraSanctuary_HealingFountain_Mobile';
+    } else {
+      fountainWater = new Water(new THREE.CircleGeometry(3.55, 24), {
+        textureWidth: 128,
+        textureHeight: 128,
+        waterNormals: buildWaterNormalTexture(128),
+        sunDirection: new THREE.Vector3(0.45, 0.55, 0.42).normalize(),
+        sunColor: 0xdff2ff,
+        waterColor: 0x1d4ed8,
+        distortionScale: 1.4,
+        fog: true,
+      });
+      fountainWater.rotation.x = -Math.PI / 2;
+      fountainWater.position.y = 1.06;
+      fountainWater.name = 'ElaraSanctuary_HealingFountain';
+      const origFountainRender = fountainWater.onBeforeRender;
+      const fxRef = fx, fzRef = fz;
+      fountainWater.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+        const dSq = (camera.position.x - fxRef) ** 2 + (camera.position.z - fzRef) ** 2;
+        if (dSq > 105 * 105) return;
+        origFountainRender.call(this, renderer, scene, camera, geometry, material, group);
+      };
+    }
     g.add(fountainWater);
     this.waterMeshes.push(fountainWater);
 
@@ -577,8 +579,6 @@ export class GoldenKingdomBuilder {
     spout.position.y = 1.8; g.add(spout);
     const lotusCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0).scale(0.8, 1.5, 0.8), this.mat.sapphireCore);
     lotusCrystal.position.y = 3.85; g.add(lotusCrystal);
-    const healLight = new THREE.PointLight(0x60a5fa, 6, 18, 2);
-    healLight.position.set(0, 4.2, 0); g.add(healLight);
 
     if (this.quarksVfx) {
       this.quarksVfx.addHealingMotes(new THREE.Vector3(fx, this.cy + 1.5, fz), 3.6);
@@ -651,8 +651,6 @@ export class GoldenKingdomBuilder {
     gateBeacon.position.set(-0.6, 2.0, -0.6); g.add(gateBeacon);
     const east = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.28, 1.7), this.mat.obsidianMagma);
     east.position.set(0.0, 1.8, -0.6); g.add(east);
-    const tLight = new THREE.PointLight(0x3b82f6, 4.5, 14, 2);
-    tLight.position.set(-1.5, 2.6, -0.6); g.add(tLight);
 
     this._queueBanner(sx + 5, this.cy + 6.8, sz + 9.2, Math.PI, 0.9, 1.3);
     this.group.add(g);
@@ -669,21 +667,19 @@ export class GoldenKingdomBuilder {
 
     for (const [px, pz] of [[-4.8, -4.2], [4.8, -4.2], [-4.8, 4.2], [4.8, 4.2]]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 6.2, 8), this.mat.warmTimber);
-      post.position.set(px, 3.1, pz); post.castShadow = true; g.add(post);
+      post.position.set(px, 3.1, pz); g.add(post);
     }
     const roof = new THREE.Mesh(new THREE.ConeGeometry(8.6, 3.4, 4).rotateY(Math.PI / 4), this.mat.marketClothCrimson);
-    roof.position.set(0, 7.8, 0); roof.castShadow = true; g.add(roof);
+    roof.position.set(0, 7.8, 0); g.add(roof);
 
     // Glowing molten stone furnace + chimney
     const furnace = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.4, 2.8), this.mat.ashRock);
-    furnace.position.set(-2.8, 1.9, -1.6); furnace.castShadow = true; g.add(furnace);
+    furnace.position.set(-2.8, 1.9, -1.6); g.add(furnace);
     this.colliders.push(furnace);
     const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.25, 6.8, 8), this.mat.ashRock);
-    chimney.position.set(-2.8, 6.6, -1.6); chimney.castShadow = true; g.add(chimney);
+    chimney.position.set(-2.8, 6.6, -1.6); g.add(chimney);
     const hearth = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.25, 0.4), this.mat.obsidianMagma);
     hearth.position.set(-2.8, 1.45, -0.1); g.add(hearth);
-    const fireLight = new THREE.PointLight(0xff7722, 9, 18, 2);
-    fireLight.position.set(-2.2, 2.1, 0.9); g.add(fireLight);
 
     if (this.quarksVfx) {
       this.quarksVfx.addForgeSparks(new THREE.Vector3(f.x - 2.8, this.cy + 2.2, f.z - 0.1));

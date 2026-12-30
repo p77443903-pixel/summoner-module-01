@@ -88,28 +88,22 @@ export class DemonFortressInterior {
     return wall;
   }
 
-  _addGothicBrazier(lx, lz, colorType = 'gold', addLight = false) {
+  _addGothicBrazier(lx, lz, colorType = 'gold', _addLight = false) {
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.42, 2.0, 8), this.mat.darkIron);
     stand.position.set(lx, this.floorY + 1.0, lz);
     this.group.add(stand);
     const coal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.38, 0),
+      new THREE.OctahedronGeometry(0.42, 0),
       colorType === 'sapphire' ? this.mat.sapphireCore : colorType === 'violet' ? this._violetGlow : this._crimsonGlow
     );
-    coal.position.set(lx, this.floorY + 2.2, lz);
+    coal.position.set(lx, this.floorY + 2.25, lz);
     this.group.add(coal);
     if (this.quarksVfx) {
       this.quarksVfx.addBrazierFlame(
-        new THREE.Vector3(lx + this.xOffset, this.floorY + 2.2, lz),
+        new THREE.Vector3(lx + this.xOffset, this.floorY + 2.25, lz),
         colorType === 'sapphire' ? 'sapphire' : 'gold',
-        0.9
+        0.95
       );
-    }
-    if (addLight) {
-      const col = colorType === 'sapphire' ? 0x3b82f6 : colorType === 'violet' ? 0xa855f7 : 0xef4444;
-      const pl = new THREE.PointLight(col, 9, 26, 1.8);
-      pl.position.set(lx, this.floorY + 3.4, lz);
-      this.group.add(pl);
     }
   }
 

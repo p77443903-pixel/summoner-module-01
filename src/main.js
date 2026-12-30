@@ -468,7 +468,8 @@ function updatePerfBadge(rawDt) {
     fpsFrames = 0;
     fpsAccum = 0;
     if (perfExpanded && perfBadge.style.display !== 'none') {
-      perfBadge.textContent = `FPS ${currentFps} · DC ${lastDrawCalls} · BVH ${collisionWorld.getColliderCount()} (${collisionWorld.triangleCount}t)`;
+      const modeTag = engine.isMobile ? 'MOB' : 'DESK';
+      perfBadge.textContent = `FPS ${currentFps} · DC ${lastDrawCalls} · BVH ${collisionWorld.getColliderCount()} · ${modeTag}`;
     }
   }
 }
@@ -497,7 +498,7 @@ function animate(now) {
     goldenKingdom.update(dt, elapsedSec);
     animCtrl.update(dt, elapsedSec, 0);
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
-    quarksVfx.update(dt);
+    quarksVfx.update(dt, playerPos);
     engine.render();
     updatePerfBadge(rawDt);
     return;
@@ -531,7 +532,7 @@ function animate(now) {
     goldenKingdom.update(dt, elapsedSec);
     animCtrl.update(dt, elapsedSec, 0);
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
-    quarksVfx.update(dt);
+    quarksVfx.update(dt, playerPos);
     vfx.update(dt);
     engine.render();
     updatePerfBadge(rawDt);
@@ -666,7 +667,7 @@ function animate(now) {
   animCtrl.update(dt, elapsedSec, speedRatio);
   covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld, combatManager.getActiveTelegraphs());
   combatManager.update(dt, elapsedSec, playerPos, animCtrl.isGuarding, animCtrl.parryWindowTimer > 0, engine.camera, collisionWorld);
-  quarksVfx.update(dt);
+  quarksVfx.update(dt, playerPos);
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { IS_MOBILE_GPU } from '../graphics/EnginePipeline.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -227,8 +228,8 @@ export class WorldTerrain {
   }
 
   _buildContinentMesh() {
-    // BGMI-Scale 1000 x 1000 continuous sculpted heightmap
-    const geo = new THREE.PlaneGeometry(1000, 1000, 180, 180);
+    // BGMI-Scale 1000 x 1000 continuous sculpted heightmap (mobile-balanced 108x108 = 23k tris vs 65k!)
+    const geo = new THREE.PlaneGeometry(1000, 1000, 108, 108);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -344,8 +345,16 @@ export class WorldTerrain {
   }
 
   _buildGrandSea() {
-    // Official Three.js Water addon for Grand Sea (#0F294A) with mobile-fast 256x256 reflection target
     const seaGeo = new THREE.PlaneGeometry(1280, 420);
+    if (IS_MOBILE_GPU) {
+      // Zero extra reflection render pass on Android — animated caustic shader at 60 FPS!
+      this.grandSea = new THREE.Mesh(seaGeo, this.mat.celestialPool);
+      this.grandSea.rotation.x = -Math.PI / 2;
+      this.grandSea.position.set(0, -4.5, 405);
+      this.grandSea.name = 'GrandSea_Water_Mobile';
+      this.scene.add(this.grandSea);
+      return;
+    }
     this.grandSea = new Water(seaGeo, {
       textureWidth: 256,
       textureHeight: 256,
@@ -359,7 +368,6 @@ export class WorldTerrain {
     this.grandSea.rotation.x = -Math.PI / 2;
     this.grandSea.position.set(0, -4.5, 405);
     this.grandSea.name = 'GrandSea_Water';
-    // Skip extra full-scene reflection render pass when camera is far north of shoreline!
     const origSeaRender = this.grandSea.onBeforeRender;
     this.grandSea.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
       if (camera.position.z < 10) return;

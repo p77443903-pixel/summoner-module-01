@@ -3,6 +3,7 @@ import { Water } from 'three/examples/jsm/objects/Water.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 import { buildWaterNormalTexture } from '../graphics/PBRMaterialLibrary.js';
+import { IS_MOBILE_GPU } from '../graphics/EnginePipeline.js';
 
 /**
  * SUMMONER — Module 01: WEST — Sacred Lands & Acropolis GOD Temple (Pass B Upgrade)
@@ -188,24 +189,18 @@ export class SacredLandsBuilder {
     this.group.add(g);
   }
 
-  _buildSapphireBrazier(x, y, z, addLight = false) {
+  _buildSapphireBrazier(x, y, z, _addLight = false) {
     const stand = new THREE.Mesh(
       new THREE.CylinderGeometry(0.88, 0.52, 2.1, 10),
       this.mat.darkBronze
     );
     stand.position.set(x, y + 1.05, z);
-    stand.castShadow = true;
     this.group.add(stand);
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), this.mat.sapphireCore);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.44, 0), this.mat.sapphireCore);
     gem.position.set(x, y + 2.38, z);
     this.group.add(gem);
     if (this.quarksVfx) {
       this.quarksVfx.addBrazierFlame(new THREE.Vector3(x, y + 2.2, z), 'sapphire', 0.95);
-    }
-    if (addLight) {
-      const pl = new THREE.PointLight(0x60a5fa, 6.5, 22, 2);
-      pl.position.set(x, y + 3.0, z);
-      this.group.add(pl);
     }
   }
 
@@ -541,7 +536,7 @@ export class SacredLandsBuilder {
       rocks.setMatrixAt(i, d.matrix);
     });
     rocks.instanceMatrix.needsUpdate = true;
-    rocks.castShadow = true; rocks.receiveShadow = true;
+    rocks.castShadow = false; rocks.receiveShadow = false;
     g.add(rocks);
 
     // Register cliff rock collider boxes so player cannot clip through waterfall boulders
@@ -562,27 +557,35 @@ export class SacredLandsBuilder {
       g.add(lower);
     }
 
-    // Upper terrace pool + broad lower shimmering splash pool (mobile-fast 128x128 Water reflection!)
-    const splashPool = new Water(new THREE.CircleGeometry(33, 36), {
-      textureWidth: 128,
-      textureHeight: 128,
-      waterNormals: buildWaterNormalTexture(128),
-      sunDirection: new THREE.Vector3(0.45, 0.55, 0.42).normalize(),
-      sunColor: 0xdff2ff,
-      waterColor: 0x16558f,
-      distortionScale: 2.2,
-      fog: true,
-    });
-    splashPool.rotation.x = -Math.PI / 2;
-    splashPool.position.set(0, 1.55, 16);
-    splashPool.name = 'CelestialWaterfalls_SplashPool';
-    const origPoolRender = splashPool.onBeforeRender;
-    const wfX = wx, wfZ = wz + 16;
-    splashPool.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
-      const dSq = (camera.position.x - wfX) ** 2 + (camera.position.z - wfZ) ** 2;
-      if (dSq > 135 * 135) return;
-      origPoolRender.call(this, renderer, scene, camera, geometry, material, group);
-    };
+    // Upper terrace pool + broad lower shimmering splash pool (zero reflection pass on mobile!)
+    let splashPool;
+    if (IS_MOBILE_GPU) {
+      splashPool = new THREE.Mesh(new THREE.CircleGeometry(33, 28), this.mat.celestialPool);
+      splashPool.rotation.x = -Math.PI / 2;
+      splashPool.position.set(0, 1.55, 16);
+      splashPool.name = 'CelestialWaterfalls_SplashPool_Mobile';
+    } else {
+      splashPool = new Water(new THREE.CircleGeometry(33, 36), {
+        textureWidth: 128,
+        textureHeight: 128,
+        waterNormals: buildWaterNormalTexture(128),
+        sunDirection: new THREE.Vector3(0.45, 0.55, 0.42).normalize(),
+        sunColor: 0xdff2ff,
+        waterColor: 0x16558f,
+        distortionScale: 2.2,
+        fog: true,
+      });
+      splashPool.rotation.x = -Math.PI / 2;
+      splashPool.position.set(0, 1.55, 16);
+      splashPool.name = 'CelestialWaterfalls_SplashPool';
+      const origPoolRender = splashPool.onBeforeRender;
+      const wfX = wx, wfZ = wz + 16;
+      splashPool.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+        const dSq = (camera.position.x - wfX) ** 2 + (camera.position.z - wfZ) ** 2;
+        if (dSq > 135 * 135) return;
+        origPoolRender.call(this, renderer, scene, camera, geometry, material, group);
+      };
+    }
     g.add(splashPool);
     this.waterMeshes.push(splashPool);
 

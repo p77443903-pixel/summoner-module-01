@@ -45,6 +45,10 @@ export class QuarksVFXSystem {
     this.scene = scene;
     this.batchRenderer = new BatchedRenderer();
     this.scene.add(this.batchRenderer);
+    this.isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    this.rateScale = this.isMobile ? 0.45 : 0.85;
+    this.ambientSystems = [];
+    this._cullAccum = 0;
 
     this.sparkTex = createSoftGlowTexture('rgba(255,255,255,1)', 'rgba(96,165,250,0.65)');
     this.goldTex = createSoftGlowTexture('rgba(255,245,200,1)', 'rgba(212,164,70,0.65)');
@@ -52,6 +56,11 @@ export class QuarksVFXSystem {
     this.emberTex = createSoftGlowTexture('rgba(255,210,120,0.95)', 'rgba(220,38,38,0.55)');
 
     this._initAmbientEmitters();
+  }
+
+  _trackAmbient(ps, x, y, z, cullDist = 95) {
+    this.ambientSystems.push({ ps, x, y, z, cullDistSq: cullDist * cullDist });
+    return ps;
   }
 
   _initAmbientEmitters() {
@@ -142,7 +151,7 @@ export class QuarksVFXSystem {
         ? new ColorRange(new THREE.Vector4(0.55, 0.85, 1.0, 0.92), new THREE.Vector4(0.16, 0.36, 0.98, 0.0))
         : new ColorRange(new THREE.Vector4(1.0, 0.84, 0.36, 0.95), new THREE.Vector4(0.92, 0.28, 0.08, 0.0)),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(9),
+      emissionOverTime: new ConstantValue(Math.max(3, Math.round(8 * this.rateScale))),
       shape: new ConeEmitter({ radius: 0.28 * scale, angle: 0.22 }),
       material: isSapphire ? this._flameMatSapphire : this._flameMatGold,
       renderMode: RenderMode.BillBoard,
@@ -152,7 +161,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.8, 1.0, 0.45, 0.0), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, pos.x, pos.y, pos.z, 75);
   }
 
   /**
@@ -170,7 +179,7 @@ export class QuarksVFXSystem {
         new THREE.Vector4(0.96, 0.88, 0.55, 0.0)
       ),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(12),
+      emissionOverTime: new ConstantValue(Math.max(4, Math.round(10 * this.rateScale))),
       shape: new SphereEmitter({ radius, thickness: 0.9 }),
       material: this._moteMat,
       renderMode: RenderMode.BillBoard,
@@ -180,7 +189,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.35, 1.0, 0.75, 0.0), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, pos.x, pos.y, pos.z, 75);
   }
 
   /**
@@ -198,7 +207,7 @@ export class QuarksVFXSystem {
         new THREE.Vector4(0.92, 0.24, 0.06, 0.0)
       ),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(14),
+      emissionOverTime: new ConstantValue(Math.max(4, Math.round(12 * this.rateScale))),
       shape: new ConeEmitter({ radius: 0.55, angle: 0.45 }),
       material: this._flameMatGold,
       renderMode: RenderMode.BillBoard,
@@ -208,7 +217,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(1.0, 0.85, 0.4, 0.0), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, pos.x, pos.y, pos.z, 70);
   }
 
   /**
@@ -223,7 +232,7 @@ export class QuarksVFXSystem {
       startSize: new IntervalValue(5.5, 11.5),
       startColor: new ColorRange(new THREE.Vector4(0.84, 0.94, 1.0, 0.24), new THREE.Vector4(0.65, 0.86, 1.0, 0.0)),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(rate),
+      emissionOverTime: new ConstantValue(Math.max(3, Math.round(rate * this.rateScale))),
       shape: new SphereEmitter({ radius, thickness: 1 }),
       material: this._mistMat,
       renderMode: RenderMode.BillBoard,
@@ -232,7 +241,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.65, 1.0, 1.25, 1.5), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, pos.x, pos.y, pos.z, 130);
   }
 
   /**
@@ -250,7 +259,7 @@ export class QuarksVFXSystem {
         new THREE.Vector4(0.95, 0.84, 0.36, 0.0)
       ),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(rate),
+      emissionOverTime: new ConstantValue(Math.max(5, Math.round(rate * this.rateScale))),
       shape: new SphereEmitter({ radius, thickness: 0.9 }),
       material: this._moteMat,
       renderMode: RenderMode.BillBoard,
@@ -259,7 +268,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.2, 1.0, 0.85, 0.0), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, center.x, center.y, center.z, 145);
   }
 
   /**
@@ -277,7 +286,7 @@ export class QuarksVFXSystem {
         new THREE.Vector4(0.86, 0.14, 0.28, 0.0)
       ),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(rate),
+      emissionOverTime: new ConstantValue(Math.max(4, Math.round(rate * this.rateScale))),
       shape: new SphereEmitter({ radius, thickness: 0.9 }),
       material: this._moteMat,
       renderMode: RenderMode.BillBoard,
@@ -286,7 +295,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.25, 1.0, 0.8, 0.0), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, center.x, center.y, center.z, 85);
   }
 
   /**
@@ -304,7 +313,7 @@ export class QuarksVFXSystem {
         new THREE.Vector4(0.86, 0.12, 0.12, 0.0)
       ),
       worldSpace: true,
-      emissionOverTime: new ConstantValue(rate),
+      emissionOverTime: new ConstantValue(Math.max(4, Math.round(rate * this.rateScale))),
       shape: new SphereEmitter({ radius, thickness: 0.9 }),
       material: this._flameMatGold,
       renderMode: RenderMode.BillBoard,
@@ -314,7 +323,7 @@ export class QuarksVFXSystem {
     ps.addBehavior(new SizeOverLife(new PiecewiseBezier([[new Bezier(0.9, 1.0, 0.5, 0.0), 0]])));
     this.scene.add(ps.emitter);
     this.batchRenderer.addSystem(ps);
-    return ps;
+    return this._trackAmbient(ps, center.x, center.y, center.z, 95);
   }
 
   _spawnOneShotBurst(origin, { texture, colorA, colorB, count = 16, speed = [3, 9], size = [0.22, 0.52], life = [0.25, 0.55], additive = true, spread = 0.8 }) {
@@ -412,7 +421,24 @@ export class QuarksVFXSystem {
     this.batchRenderer.addSystem(ps);
   }
 
-  update(dt) {
+  update(dt, focusPos = null) {
+    if (focusPos && this.ambientSystems.length > 0) {
+      this._cullAccum += dt;
+      if (this._cullAccum >= 0.25) {
+        this._cullAccum = 0;
+        const fx = focusPos.x, fz = focusPos.z;
+        for (let i = 0; i < this.ambientSystems.length; i++) {
+          const item = this.ambientSystems[i];
+          const dx = fx - item.x;
+          const dz = fz - item.z;
+          const active = (dx * dx + dz * dz) <= item.cullDistSq;
+          if (item.ps.emitter.visible !== active) {
+            item.ps.emitter.visible = active;
+            item.ps.paused = !active;
+          }
+        }
+      }
+    }
     this.batchRenderer.update(dt);
   }
 }

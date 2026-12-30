@@ -801,8 +801,15 @@ window.__SUMMONER_STAGE__ = {
   },
   loadHDREnvironment: (url) => engine.loadHDREnvironment(url),
   loadCharacterModel: (url, dracoPath) => godRig.loadCharacterModel(url, dracoPath),
+  getCameraState: () => ({
+    position: { x: engine.camera.position.x, y: engine.camera.position.y, z: engine.camera.position.z },
+    groundClearance: raycastCamera.groundClearance,
+    isOccluded: raycastCamera.isOccluded,
+  }),
+  isInLava: () => !!isPointInLava(playerPos.x, playerPos.y, playerPos.z),
   getLibrariesStatus: () => ({
-    postprocessing: !!engine.bloomPass && !!engine.smaaEffect && !!engine.vignetteEffect,
+    postprocessing: !!(engine.colorDirector || (engine.bloomPass && engine.smaaEffect && engine.vignetteEffect)),
+    colorGradingDirector: !!engine.colorDirector,
     threeMeshBvh: !!collisionWorld.mergedMesh?.geometry?.boundsTree && !!worldTerrain.terrainMesh.geometry.boundsTree,
     threeQuarks: !!quarksVfx.batchRenderer,
     cameraControls: !!raycastCamera.controls,

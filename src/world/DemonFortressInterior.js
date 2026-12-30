@@ -117,13 +117,13 @@ export class DemonFortressInterior {
     this._addSlab(212, 17, 28, 22, this.mat.obsidianRock);  // 5. Royal Treasure Vault
     this._addSlab(246, 0, 40, 44, this.mat.obsidianMagma);  // 6. Throne Hall (glowing lava-veined floor!)
 
-    // Gothic connector threshold strips
+    // Gothic connector threshold strips (obsidian stonework — no flat yellow/gold slabs)
     this._addSlab(164, 4, 6, 10, this.mat.darkIron);
     this._addSlab(181, -3, 10, 6, this.mat.darkIron);
     this._addSlab(198, -15, 6, 10, this.mat.darkIron);
-    this._addSlab(198, 17, 6, 10, this.mat.burnishedGold);
+    this._addSlab(198, 17, 6, 10, this.mat.obsidianRock);
     this._addSlab(226, -8, 6, 10, this.mat.darkIron);
-    this._addSlab(226, 12, 6, 10, this.mat.burnishedGold);
+    this._addSlab(226, 12, 6, 10, this.mat.obsidianRock);
   }
 
   _buildWallsAndHiddenPassages() {
@@ -136,11 +136,20 @@ export class DemonFortressInterior {
     this._addWall(246, 23, 40, 16, 2.4, this.mat.obsidianMagma);
     this._addWall(266, 0, 2.4, 18, 46, this.mat.obsidianMagma);
 
-    // Concealed Cracked Obsidian Flank Wall (Gate -> Soul Prison shortcut!)
-    const flankWall = this._addWall(164, -15, 1.8, 7.6, 8.5, this.mat.obsidianRock);
-    flankWall.material = new THREE.MeshStandardMaterial({
-      color: 0x1e293b, emissive: 0x3b82f6, emissiveIntensity: 0.72, roughness: 0.58,
-    });
+    // Concealed Cracked Obsidian Flank Wall (textured obsidian + subtle sapphire crack accent, NOT a solid blue slab!)
+    const flankWallMat = this.mat.obsidianRock.clone();
+    flankWallMat.emissive = new THREE.Color(0x1e3a8a);
+    flankWallMat.emissiveIntensity = 0.22;
+    const flankWall = this._addWall(164, -15, 1.8, 7.6, 8.5, flankWallMat);
+    const flankSigil = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.25, 6).rotateY(Math.PI / 2),
+      this.mat.sapphireCore
+    );
+    flankSigil.position.set(-0.94, 0.2, 0);
+    flankWall.add(flankSigil);
+    const flankSigilBack = flankSigil.clone();
+    flankSigilBack.position.set(0.94, 0.2, 0);
+    flankWall.add(flankSigilBack);
     this.secretWalls.push({ id: 'gate_flank', mesh: flankWall, pos: new THREE.Vector3(164, this.floorY + 2, -15), open: false });
     this.interactables.push({
       id: 'flank_gate_lever',
@@ -266,11 +275,23 @@ export class DemonFortressInterior {
 
   _buildZone5RoyalTreasureVault() {
     const vx = 212, vz = 17;
-    // Hidden seal door between Courtyard and Treasure Vault
-    const sealDoor = this._addWall(198, 17, 1.8, 7.6, 9, this.mat.obsidianRock);
-    sealDoor.material = new THREE.MeshStandardMaterial({
-      color: 0x1e293b, emissive: 0xd4a446, emissiveIntensity: 0.9,
-    });
+    // Hidden seal door between Courtyard and Treasure Vault (textured obsidian + subtle gold rune trim)
+    const sealDoorMat = this.mat.obsidianRock.clone();
+    sealDoorMat.emissive = new THREE.Color(0x5c3e10);
+    sealDoorMat.emissiveIntensity = 0.2;
+    const sealDoor = this._addWall(198, 17, 1.8, 7.6, 9, sealDoorMat);
+    const sealRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.1, 1.45, 6).rotateY(Math.PI / 2),
+      this.mat.burnishedGold
+    );
+    sealRing.position.set(-0.94, 0.2, 0);
+    sealDoor.add(sealRing);
+    const sealRingBack = sealRing.clone();
+    sealRingBack.position.set(0.94, 0.2, 0);
+    sealDoor.add(sealRingBack);
+    const sealLint = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.45, 9.2), this.mat.burnishedGold);
+    sealLint.position.set(0, 3.65, 0);
+    sealDoor.add(sealLint);
     this.secretWalls.push({ id: 'vault_seal', mesh: sealDoor, pos: new THREE.Vector3(198, this.floorY + 2, 17), open: false });
     this.interactables.push({
       id: 'vault_lever',

@@ -10,6 +10,15 @@ import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
  */
 
 function createCanvas(size = 512) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      const off = new OffscreenCanvas(size, size);
+      const offCtx = off.getContext('2d');
+      if (offCtx) return { canvas: off, ctx: offCtx };
+    } catch {
+      // Fallback to standard HTMLCanvasElement on older WebViews
+    }
+  }
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;

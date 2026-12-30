@@ -189,11 +189,22 @@ const raycastCamera = new RaycastCamera(engine.camera, canvas, collisionWorld.ge
 raycastCamera.setCollisionWorld(collisionWorld);
 raycastCamera.setGroundHeightSampler(getGroundY);
 raycastCamera.setTarget(playerPos);
-raycastCamera.transitionToLookAt(
-  new THREE.Vector3(spawn.x + 5.6, getGroundY(spawn.x, spawn.z) + 2.55, spawn.z + 4.4),
-  new THREE.Vector3(spawn.x + 1.15, getGroundY(spawn.x, spawn.z) + 1.85, spawn.z),
-  false
-);
+function applyLobbyCameraFraming() {
+  const isCompactLandscape = window.innerHeight <= 520 || window.innerWidth <= 960;
+  const gY = getGroundY(spawn.x, spawn.z);
+  const lookShiftZ = isCompactLandscape ? 1.8 : 1.15;
+  const camDistX = isCompactLandscape ? 7.2 : 6.0;
+  const camDistZ = isCompactLandscape ? 5.8 : 4.6;
+  raycastCamera.transitionToLookAt(
+    new THREE.Vector3(spawn.x + camDistX, gY + (isCompactLandscape ? 2.8 : 2.55), spawn.z + camDistZ),
+    new THREE.Vector3(spawn.x + 1.15, gY + 1.85, spawn.z - (lookShiftZ - 1.15)),
+    false
+  );
+}
+applyLobbyCameraFraming();
+window.addEventListener('resize', () => {
+  if (inLobby) applyLobbyCameraFraming();
+});
 
 // Unified authoritative lava hazard zones (single source of truth for player burn + AI avoidance!)
 const allLavaZones = [
@@ -444,21 +455,25 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
-// Lightweight toggleable Perf Verification Badge (FPS, Draw Calls, BVH Colliders — press F3 or tap to toggle)
+// Toggleable Perf Verification Badge (HIDDEN by default! Toggle via Settings modal or F3)
 const perfBadge = document.createElement('div');
 perfBadge.id = 'perf-badge';
-perfBadge.title = 'Click or press F3 to toggle performance stats';
-perfBadge.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:40;padding:3px 8px;border-radius:6px;background:rgba(10,14,24,0.68);border:1px solid rgba(212,164,70,0.45);color:#e5d9b8;font:600 10px/1.3 monospace;letter-spacing:0.04em;cursor:pointer;pointer-events:auto;backdrop-filter:blur(4px);user-select:none;';
+perfBadge.title = 'Toggle in Settings or press F3';
+perfBadge.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:40;padding:3px 8px;border-radius:6px;background:rgba(10,14,24,0.74);border:1px solid rgba(212,164,70,0.45);color:#e5d9b8;font:600 10px/1.3 monospace;letter-spacing:0.04em;cursor:pointer;pointer-events:auto;backdrop-filter:blur(4px);user-select:none;display:none;';
 perfBadge.textContent = `FPS -- · DC -- · BVH ${collisionWorld.getColliderCount()}`;
-let perfExpanded = true;
-perfBadge.addEventListener('click', () => {
-  perfExpanded = !perfExpanded;
-  perfBadge.style.opacity = perfExpanded ? '0.92' : '0.32';
+let debugOverlayVisible = false;
+function setDebugOverlayVisible(visible) {
+  debugOverlayVisible = !!visible;
+  perfBadge.style.display = debugOverlayVisible ? 'block' : 'none';
+}
+perfBadge.addEventListener('click', () => setDebugOverlayVisible(false));
+document.getElementById('hud-settings-btn')?.addEventListener('click', () => {
+  worldHud.openSettingsModal(debugOverlayVisible, (next) => setDebugOverlayVisible(next));
 });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'F3') {
     e.preventDefault();
-    perfBadge.style.display = perfBadge.style.display === 'none' ? 'block' : 'none';
+    setDebugOverlayVisible(!debugOverlayVisible);
   }
 });
 document.body.appendChild(perfBadge);
@@ -498,7 +513,7 @@ function updatePerfBadge(rawDt) {
     lastDrawCalls = engine.renderer.info.render.calls;
     fpsFrames = 0;
     fpsAccum = 0;
-    if (perfExpanded && perfBadge.style.display !== 'none') {
+    if (debugOverlayVisible && perfBadge.style.display !== 'none') {
       const modeTag = engine.isMobile ? 'MOB' : 'DESK';
       perfBadge.textContent = `FPS ${currentFps} · DC ${lastDrawCalls} · BVH ${collisionWorld.getColliderCount()} · ${modeTag}`;
     }

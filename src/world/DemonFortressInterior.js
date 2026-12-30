@@ -136,11 +136,8 @@ export class DemonFortressInterior {
     this._addWall(246, 23, 40, 16, 2.4, this.mat.obsidianMagma);
     this._addWall(266, 0, 2.4, 18, 46, this.mat.obsidianMagma);
 
-    // Concealed Cracked Obsidian Flank Wall (textured obsidian + subtle sapphire crack accent, NOT a solid blue slab!)
-    const flankWallMat = this.mat.obsidianRock.clone();
-    flankWallMat.emissive = new THREE.Color(0x1e3a8a);
-    flankWallMat.emissiveIntensity = 0.22;
-    const flankWall = this._addWall(164, -15, 1.8, 7.6, 8.5, flankWallMat);
+    // Concealed Cracked Obsidian Flank Wall (pure dark textured obsidian; only the sapphire rune sigil glows!)
+    const flankWall = this._addWall(164, -15, 1.8, 7.6, 8.5, this.mat.obsidianRock);
     const flankSigil = new THREE.Mesh(
       new THREE.RingGeometry(0.9, 1.25, 6).rotateY(Math.PI / 2),
       this.mat.sapphireCore
@@ -150,6 +147,9 @@ export class DemonFortressInterior {
     const flankSigilBack = flankSigil.clone();
     flankSigilBack.position.set(0.94, 0.2, 0);
     flankWall.add(flankSigilBack);
+    const flankTrim = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.42, 8.7), this.mat.darkIron);
+    flankTrim.position.set(0, 3.62, 0);
+    flankWall.add(flankTrim);
     this.secretWalls.push({ id: 'gate_flank', mesh: flankWall, pos: new THREE.Vector3(164, this.floorY + 2, -15), open: false });
     this.interactables.push({
       id: 'flank_gate_lever',
@@ -275,11 +275,8 @@ export class DemonFortressInterior {
 
   _buildZone5RoyalTreasureVault() {
     const vx = 212, vz = 17;
-    // Hidden seal door between Courtyard and Treasure Vault (textured obsidian + subtle gold rune trim)
-    const sealDoorMat = this.mat.obsidianRock.clone();
-    sealDoorMat.emissive = new THREE.Color(0x5c3e10);
-    sealDoorMat.emissiveIntensity = 0.2;
-    const sealDoor = this._addWall(198, 17, 1.8, 7.6, 9, sealDoorMat);
+    // Hidden seal door between Courtyard and Treasure Vault (pure dark textured obsidian + gold rune trim)
+    const sealDoor = this._addWall(198, 17, 1.8, 7.6, 9, this.mat.obsidianRock);
     const sealRing = new THREE.Mesh(
       new THREE.RingGeometry(1.1, 1.45, 6).rotateY(Math.PI / 2),
       this.mat.burnishedGold

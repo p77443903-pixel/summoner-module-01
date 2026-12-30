@@ -53,8 +53,8 @@ export class WorldState {
     // Active Primary Mission Objective
     this.activeObjective = {
       title: 'Awaken GOD Temple',
-      detail: 'Approach the temple stairs with all 4 squadmates',
-      waypoint: { x: -92, z: -2 },
+      detail: 'Activate the Divine Altar at the Acropolis sanctuary',
+      waypoint: { x: -290, z: -20 },
     };
 
     this._listeners = new Set();
@@ -83,7 +83,7 @@ export class WorldState {
       this.activeObjective = {
         title: 'March to Golden Kingdom',
         detail: 'Speak with King Aldric, Queen Elara & Seraphina',
-        waypoint: { x: -15, z: -8 },
+        waypoint: { x: -35, z: -20 },
       };
     }
     this.emit('ritual');
@@ -126,8 +126,8 @@ export class WorldState {
     if (!this.demonBridgeOpen) {
       this.activeObjective = {
         title: 'Breach Demon Outpost',
-        detail: 'Break the 3 crimson ward-stones (or find the southern flank)',
-        waypoint: { x: 62, z: 2 },
+        detail: 'Break the 3 crimson ward-stones (or find the southern canyon flank)',
+        waypoint: { x: 224, z: 4 },
       };
     }
     this.emit('watchtower');
@@ -142,8 +142,8 @@ export class WorldState {
       this.demonBridgeOpen = true;
       this.activeObjective = {
         title: 'Enter Demon Territory',
-        detail: 'Cross the Obsidian Bridge to the Demon Fortress Gate',
-        waypoint: { x: 132, z: 0 },
+        detail: 'Cross the Chained Obsidian Bridge into Demon Fortress',
+        waypoint: { x: 342, z: 0 },
       };
       this.emit('bridge_open');
       return 'bridge_open';
@@ -169,7 +169,7 @@ export class WorldState {
     this.activeObjective = {
       title: 'Hold Ashen Frontier',
       detail: 'Reclaim Eastern Watchtower & breach Demon Outpost',
-      waypoint: { x: 48, z: -22 },
+      waypoint: { x: 196, z: -72 },
     };
     this.emit('npc_choice');
   }

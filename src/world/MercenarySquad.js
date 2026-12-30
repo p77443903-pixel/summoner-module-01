@@ -99,9 +99,9 @@ export class MercenarySquad {
       } else {
         actor.holdPos = null;
         if (cmd === 'Retreat') {
-          // Pull back safely toward Golden Kingdom courtyard
-          tx = -12 + (idx - 1) * 2.2;
-          tz = 0 + idx * 1.4;
+          // Pull back safely toward Golden Kingdom royal courtyard
+          tx = -35 + (idx - 1) * 4.5;
+          tz = 0 + idx * 3.0;
         } else if (cmd === 'Attack') {
           // Advance on nearest alive Demon Outpost ward-stone, else vanguard front!
           const liveStone = wardStones.find((w) => w.alive);

@@ -12,15 +12,19 @@ import * as THREE from 'three';
  *  6. Throne Hall             (X: 226..266, Z: -24..+24) — 4 Pillars + Shattering Throne + Final Demon Lord
  */
 
+import { WORLD_LANDMARKS } from './WorldTerrain.js';
+
 export class DemonFortressInterior {
   constructor(scene, materialLib) {
     this.scene = scene;
     this.mat = materialLib.materials;
     this.group = new THREE.Group();
     this.group.name = 'DemonFortress_6Zones';
+    this.group.position.set(204, 0, 0); // Seamlessly joins X=342 Demon King's Gate!
     this.scene.add(this.group);
 
-    this.floorY = 3.6;
+    this.floorY = WORLD_LANDMARKS.fortressFloorY;
+    this.xOffset = 204;
     this.colliders = [];
     this.traps = [];
     this.destructiblePillars = [];
@@ -33,6 +37,11 @@ export class DemonFortressInterior {
     this._buildHazardsAndProps();
     this._buildThroneHall();
     this._buildRoyalTreasureVault();
+
+    // Offset interactables & traps to world space!
+    this.interactables.forEach((it) => { it.pos.x += this.xOffset; });
+    this.traps.forEach((tr) => { tr.pos.x += this.xOffset; });
+    this.secretWalls.forEach((sw) => { sw.pos.x += this.xOffset; });
   }
 
   _addSlab(x, z, w, d, mat = this.mat.obsidianMagma) {

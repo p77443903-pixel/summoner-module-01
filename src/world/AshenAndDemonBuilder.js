@@ -1,21 +1,13 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './WorldTerrain.js';
+import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 
 /**
- * SUMMONER — Module 01: Ashen Frontier & Demon Territory Exterior (Figures 8 & 9)
- *
- * Border — Ashen Frontier (5 established landmarks):
- *  1. Golden Gate (shimmering Hexagonal Sapphire Barrier shader)
- *  2. Western Bastion (signal braziers & field camp)
- *  3. Eastern Watchtower (interactive reclaim expands minimap!)
- *  4. Ashen Battlefield (palisades, drifting ash, contested caches)
- *  5. Demon Outpost (3 destructible crimson ward-stones sealing Demon Bridge!)
- *  + Hidden Southern Flank Aqueduct Tunnel (bypasses main choke point!)
- *
- * East (Separated) — Demon Territory Approach:
- *  1. Corrupted Wilds (gnarled InstancedMesh trees, violet spore vents)
- *  2. Infernal Wastes (glowing #DC2626 magma fissures, ember cache)
- *  3. Demon Fortress Exterior & Obsidian Bridge (horned Demon King's Gate & violet spires!)
+ * SUMMONER — Module 01: Ashen Frontier (60u Wall!) & Demon Territory Exterior (1000x1000 Scale)
+ *  - Colossal 60-unit tall fortified medieval stone wall stretching north-to-south
+ *  - Towering Golden Gate with translucent shimmering sapphire hex energy barrier
+ *  - Western Bastion, Eastern Watchtower, Ashen Battlefield, Demon Outpost (3 ward-stones)
+ *  - Hidden Southern Canyon Flank tunnel bypassing choke point
+ *  - Chained Obsidian Bridge crossing molten chasm into Corrupted Wilds & Demon Fortress
  */
 
 export class AshenAndDemonBuilder {
@@ -28,335 +20,225 @@ export class AshenAndDemonBuilder {
     this.scene.add(this.group);
 
     this.colliders = [];
-    this.wardStones = []; // Destructible crimson ward-stones
-    this.sporeVents = []; // Environmental hazard ticks
+    this.wardStones = [];
+    this.sporeVents = [];
     this.caches = [];
     this.interactables = [];
 
-    this._buildGoldenGateAndBastion();
-    this._buildEasternWatchtower();
-    this._buildAshenBattlefieldAndOutpost();
-    this._buildHiddenFlankAqueduct();
+    this._buildColossalFrontierWall();
+    this._buildBastionAndWatchtower();
+    this._buildBattlefieldAndOutpost();
+    this._buildHiddenFlankCanyon();
     this._buildObsidianBridgeAndSeal();
-    this._buildCorruptedWildsAndInfernalWastes();
+    this._buildDemonWildsAndWastes();
     this._buildDemonFortressExterior();
-    this._buildAshAndEmberParticles();
   }
 
-  _buildGoldenGateAndBastion() {
-    const gx = 26, gz = 0, gy = getTerrainHeight(gx, gz);
-    // Flanking Golden Gate fortified curtain walls
-    for (const sz of [-15, 15]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.2, 20), this.mat.citadelMasonry);
-      wall.position.set(gx, gy + 3.6, sz);
-      wall.castShadow = true;
-      wall.receiveShadow = true;
-      this.group.add(wall);
-      this.colliders.push(wall);
+  _buildColossalFrontierWall() {
+    const { x: gx, z: gz } = WORLD_LANDMARKS.goldenGate;
+    const gy = getTerrainHeight(gx, gz);
+
+    // Colossal 60-unit tall medieval stone wall stretching North <-> South!
+    for (const [cz, len] of [[-132, 232], [116, 196]]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(8.5, 60, len), this.mat.citadelMasonry);
+      w.position.set(gx, gy + 26, cz);
+      w.castShadow = true; w.receiveShadow = true;
+      this.group.add(w);
+      this.colliders.push(w);
+
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.2, len), this.mat.burnishedGold);
+      trim.position.set(gx, gy + 56, cz);
+      this.group.add(trim);
     }
 
-    // Monumental Golden Gate Arch + Hexagonal Sapphire Magical Barrier (Figure 8)
+    // Towering Golden Gate Archway + translucent shimmering sapphire hex energy barrier!
     const arch = new THREE.Mesh(
-      new THREE.TorusGeometry(5.6, 0.72, 12, 32, Math.PI).rotateY(Math.PI / 2),
+      new THREE.TorusGeometry(19, 2.6, 12, 32, Math.PI).rotateY(Math.PI / 2),
       this.mat.burnishedGold
     );
-    arch.position.set(gx, gy + 5.2, gz);
+    arch.position.set(gx, gy + 16, gz);
     this.group.add(arch);
 
-    const barrier = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 10.6), this.mat.hexBarrier);
+    // Translucent barrier (NOT opaque block!)
+    const barrierMat = this.mat.hexBarrier.clone();
+    barrierMat.opacity = 0.42;
+    const barrier = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), barrierMat);
     barrier.rotation.y = Math.PI / 2;
-    barrier.position.set(gx, gy + 5.2, gz);
+    barrier.position.set(gx, gy + 18, gz);
     this.group.add(barrier);
-
-    // Western Bastion Keep (24, -22)
-    const bx = 24, bz = -22, by = getTerrainHeight(bx, bz);
-    const keep = new THREE.Mesh(new THREE.BoxGeometry(8.5, 10.2, 8.5), this.mat.citadelMasonry);
-    keep.position.set(bx, by + 5.0, bz);
-    keep.castShadow = true;
-    this.group.add(keep);
-    this.colliders.push(keep);
-
-    const battlement = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.9, 9.2), this.mat.burnishedGold);
-    battlement.position.set(bx, by + 10.2, bz);
-    this.group.add(battlement);
   }
 
-  _buildEasternWatchtower() {
-    const wx = 48, wz = -24, wy = getTerrainHeight(wx, wz);
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 12.5, 10), this.mat.templeStone);
-    tower.position.set(wx, wy + 6.2, wz);
-    tower.castShadow = true;
-    this.group.add(tower);
-    this.colliders.push(tower);
+  _buildBastionAndWatchtower() {
+    const b = WORLD_LANDMARKS.westernBastion;
+    const by = getTerrainHeight(b.x, b.z);
+    const keep = new THREE.Mesh(new THREE.BoxGeometry(22, 34, 22), this.mat.citadelMasonry);
+    keep.position.set(b.x, by + 16, b.z); keep.castShadow = true;
+    this.group.add(keep); this.colliders.push(keep);
 
-    this.watchtowerBeacon = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.95, 0),
-      this.mat.obsidianMagma
-    );
-    this.watchtowerBeacon.position.set(wx, wy + 13.8, wz);
+    const wt = WORLD_LANDMARKS.easternWatchtower;
+    const wy = getTerrainHeight(wt.x, wt.z);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 7.6, 34, 12), this.mat.templeStone);
+    tower.position.set(wt.x, wy + 17, wt.z); tower.castShadow = true;
+    this.group.add(tower); this.colliders.push(tower);
+
+    this.watchtowerBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(2.4, 0), this.mat.obsidianMagma);
+    this.watchtowerBeacon.position.set(wt.x, wy + 37, wt.z);
     this.group.add(this.watchtowerBeacon);
 
     this.interactables.push({
-      id: 'eastern_watchtower',
-      type: 'watchtower',
-      label: 'Reclaim Eastern Watchtower',
-      pos: new THREE.Vector3(wx, wy, wz + 4.0),
-      radius: 6.5,
+      id: 'eastern_watchtower', type: 'watchtower', label: 'Reclaim Eastern Watchtower',
+      pos: new THREE.Vector3(wt.x, wy, wt.z + 10), radius: 14,
     });
   }
 
-  _buildAshenBattlefieldAndOutpost() {
-    // Medieval wooden palisades scarring Ashen Battlefield
-    const palGeo = new THREE.BoxGeometry(0.38, 2.2, 4.8);
+  _buildBattlefieldAndOutpost() {
+    const palGeo = new THREE.BoxGeometry(0.9, 4.6, 12);
     const palMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.92 });
-    const spots = [[36, -6, 0.25], [38, 8, -0.35], [46, -2, 0.15], [50, 10, -0.2]];
-    for (const [px, pz, rz] of spots) {
+    for (const [px, pz, ry] of [[170, -14, 0.25], [176, 18, -0.35], [196, -6, 0.15], [202, 24, -0.2]]) {
       const p = new THREE.Mesh(palGeo, palMat);
-      p.position.set(px, getTerrainHeight(px, pz) + 0.9, pz);
-      p.rotation.y = rz;
-      p.castShadow = true;
-      this.group.add(p);
-      this.colliders.push(p);
+      p.position.set(px, getTerrainHeight(px, pz) + 2.0, pz);
+      p.rotation.y = ry; p.castShadow = true;
+      this.group.add(p); this.colliders.push(p);
     }
 
-    // Contested Supply Cache on Battlefield
-    this._addSupplyCache('ashen_supply', 44, 6, 130, 'Contested Supply Cache');
+    this._addSupplyCache('ashen_supply', 188, 12, 130, 'Contested Supply Cache');
 
-    // Demon Outpost: 3 Destructible Crimson Ward-Stones sealing Demon Bridge!
-    const stoneOffsets = [[62, -6], [62, 2], [62, 10]];
-    stoneOffsets.forEach(([sx, sz], idx) => {
+    // 3 Destructible Crimson Ward-Stones at Demon Outpost
+    [[224, -18], [224, 4], [224, 24]].forEach(([sx, sz], idx) => {
       const sy = getTerrainHeight(sx, sz);
       const stone = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.95, 0).scale(0.75, 2.1, 0.75),
-        new THREE.MeshStandardMaterial({
-          color: 0x1a0d12,
-          emissive: 0xdc2626,
-          emissiveIntensity: 2.2,
-          roughness: 0.35,
-          metalness: 0.55,
-          toneMapped: false,
-        })
+        new THREE.OctahedronGeometry(1.8, 0).scale(0.75, 2.2, 0.75),
+        new THREE.MeshStandardMaterial({ color: 0x1a0d12, emissive: 0xdc2626, emissiveIntensity: 1.9, toneMapped: false })
       );
-      stone.position.set(sx, sy + 2.0, sz);
-      stone.castShadow = true;
+      stone.position.set(sx, sy + 4.2, sz);
       this.group.add(stone);
-      this.wardStones.push({ idx, mesh: stone, pos: new THREE.Vector3(sx, sy + 1.5, sz), hp: 100, alive: true });
+      this.wardStones.push({ idx, mesh: stone, pos: new THREE.Vector3(sx, sy + 3.2, sz), hp: 100, alive: true });
     });
   }
 
   _addSupplyCache(id, x, z, goldReward, label) {
     const y = getTerrainHeight(x, z);
-    const cache = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 1.0), this.mat.darkBronze);
-    cache.position.set(x, y + 0.45, z);
-    cache.castShadow = true;
-    this.group.add(cache);
-    const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), this.mat.goldTrim);
-    glow.position.set(x, y + 1.35, z);
-    this.group.add(glow);
-    this.caches.push({ id, mesh: cache, glow, pos: new THREE.Vector3(x, y, z), goldReward, label });
-    this.interactables.push({ id: `chest_${id}`, type: 'chest', label: `Claim ${label}`, pos: new THREE.Vector3(x, y, z), radius: 3.6, ref: { id, goldReward, label } });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 1.5), this.mat.darkBronze);
+    box.position.set(x, y + 0.7, z); this.group.add(box);
+    const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), this.mat.goldTrim);
+    glow.position.set(x, y + 2.1, z); this.group.add(glow);
+    this.caches.push({ id, mesh: box, glow, pos: new THREE.Vector3(x, y, z), goldReward, label });
+    this.interactables.push({ id: `chest_${id}`, type: 'chest', label: `Claim ${label}`, pos: new THREE.Vector3(x, y, z), radius: 6.5, ref: { id, goldReward, label } });
   }
 
-  _buildHiddenFlankAqueduct() {
-    // Concealed rocky ruined-aqueduct canyon bypassing the main Demon Outpost (Z ≈ 30)
-    const flankMat = this.mat.templeStone;
-    for (let x = 32; x <= 74; x += 10) {
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.55, 8, 18, Math.PI), flankMat);
-      arch.rotation.y = Math.PI / 2;
-      arch.position.set(x, getTerrainHeight(x, 30) + 1.2, 30);
+  _buildHiddenFlankCanyon() {
+    for (let x = 165; x <= 258; x += 18) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(6.8, 1.2, 8, 18, Math.PI).rotateY(Math.PI / 2), this.mat.templeStone);
+      arch.position.set(x, getTerrainHeight(x, WORLD_LANDMARKS.flankLaneZ) + 2, WORLD_LANDMARKS.flankLaneZ);
       this.group.add(arch);
     }
-    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 5.2), flankMat);
-    bridgeDeck.position.set(70, getTerrainHeight(64, 30) + 0.1, 30);
-    bridgeDeck.receiveShadow = true;
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(44, 1.4, 10), this.mat.templeStone);
+    bridgeDeck.position.set(248, 5.2, WORLD_LANDMARKS.flankLaneZ);
     this.group.add(bridgeDeck);
   }
 
   _buildObsidianBridgeAndSeal() {
-    // Chained jagged obsidian bridge spanning the Molten Chasm (X: 64..80, Z: 0)
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(18, 0.9, 6.4), this.mat.obsidianMagma);
-    deck.position.set(72, 1.4, 0);
-    deck.castShadow = true;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(46, 1.8, 14), this.mat.obsidianMagma);
+    deck.position.set(WORLD_LANDMARKS.chasmCenterX, 5.2, 0);
     deck.receiveShadow = true;
     this.group.add(deck);
 
-    // Physical Crimson Seal Gate blocking Demon Territory until 3 ward-stones break!
     this.bridgeSeal = new THREE.Mesh(
-      new THREE.PlaneGeometry(7.0, 8.0),
-      new THREE.MeshBasicMaterial({
-        color: 0xdc2626,
-        transparent: true,
-        opacity: 0.65,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      new THREE.PlaneGeometry(14.5, 16),
+      new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.42, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     this.bridgeSeal.rotation.y = Math.PI / 2;
-    this.bridgeSeal.position.set(66, 5.2, 0);
+    this.bridgeSeal.position.set(234, 12.5, 0);
     this.group.add(this.bridgeSeal);
   }
 
-  _buildCorruptedWildsAndInfernalWastes() {
-    // Gnarled charcoal trees across Corrupted Wilds (InstancedMesh)
+  _buildDemonWildsAndWastes() {
     const spots = [];
-    for (let i = 0; i < 24; i++) {
-      const x = 82 + (i % 6) * 5.2;
-      const z = -26 + Math.floor(i / 6) * 14 + (i % 2 === 0 ? -3 : 3);
-      if (Math.hypot(x - 102, z) < 5) continue;
+    for (let i = 0; i < 42; i++) {
+      const x = 266 + (i % 7) * 11;
+      const z = -70 + Math.floor(i / 7) * 26;
+      if (Math.hypot(x - 300, z) < 16) continue;
       spots.push([x, getTerrainHeight(x, z), z]);
     }
-    const trunkGeo = new THREE.ConeGeometry(0.45, 7.2, 6);
-    trunkGeo.translate(0, 3.6, 0);
-    const charMat = new THREE.MeshStandardMaterial({ color: 0x1b161a, roughness: 0.95 });
-    const inst = new THREE.InstancedMesh(trunkGeo, charMat, spots.length);
+    const gGeo = new THREE.CylinderGeometry(0.45, 1.0, 11, 6);
+    gGeo.translate(0, 5.5, 0);
+    const charMat = new THREE.MeshStandardMaterial({ color: 0x1a1519, roughness: 0.96 });
+    const inst = new THREE.InstancedMesh(gGeo, charMat, spots.length);
     const d = new THREE.Object3D();
     spots.forEach(([x, y, z], i) => {
-      d.position.set(x, y - 0.2, z);
-      d.rotation.set((i % 3 - 1) * 0.14, i * 0.9, (i % 2 === 0 ? 1 : -1) * 0.1);
-      d.scale.setScalar(0.85 + (i % 3) * 0.22);
+      d.position.set(x, y - 0.3, z);
+      d.rotation.set((i % 3 - 1) * 0.16, i * 0.8, (i % 2 === 0 ? 1 : -1) * 0.12);
       d.updateMatrix();
       inst.setMatrixAt(i, d.matrix);
     });
     inst.instanceMatrix.needsUpdate = true;
     this.group.add(inst);
 
-    // Violet Toxic Spore Vents (Corrupted Wilds environmental hazards)
-    for (const [vx, vz] of [[86, -8], [92, 6], [96, -16]]) {
+    for (const [vx, vz] of [[276, -18], [292, 16], [304, -26]]) {
       const vy = getTerrainHeight(vx, vz);
       const vent = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.1, 1.5, 0.35, 8),
-        new THREE.MeshStandardMaterial({
-          color: 0x2e1065,
-          emissive: 0x9333ea,
-          emissiveIntensity: 1.75,
-          toneMapped: false,
-        })
+        new THREE.RingGeometry(1.4, 2.8, 12).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x2e1065, emissive: 0x9333ea, emissiveIntensity: 1.5, toneMapped: false })
       );
-      vent.position.set(vx, vy + 0.15, vz);
+      vent.position.set(vx, vy + 0.35, vz);
       this.group.add(vent);
-      this.sporeVents.push({ pos: new THREE.Vector3(vx, vy, vz), radius: 2.2 });
+      this.sporeVents.push({ pos: new THREE.Vector3(vx, vy, vz), radius: 3.4 });
     }
 
-    // Glowing Molten Lava Fissures in Infernal Wastes (#DC2626 bloom-enabled!)
-    for (const [fx, fz, w, h, ry] of [[108, 12, 18, 2.2, 0.3], [116, -10, 16, 2.0, -0.45]]) {
+    for (const [fx, fz, w, h, ry] of [[312, 28, 38, 5, 0.3], [320, -24, 34, 4.5, -0.45]]) {
       const fissure = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), this.mat.magmaFlow);
-      fissure.position.set(fx, getTerrainHeight(fx, fz) + 0.25, fz);
+      fissure.position.set(fx, getTerrainHeight(fx, fz) + 0.45, fz);
       fissure.rotation.y = ry;
       this.group.add(fissure);
     }
 
-    // High-tier Ember Loot Cache
-    this._addSupplyCache('infernal_ember', 112, 14, 250, 'Infernal Ember Cache');
+    this._addSupplyCache('infernal_ember', 312, 42, 250, 'Infernal Ember Cache');
   }
 
   _buildDemonFortressExterior() {
-    // Towering Gothic Obsidian Demon Fortress & Horned Demon King's Gate (Figure 9)
-    const fx = 138, fz = 0, fy = getTerrainHeight(fx, fz);
+    const fx = WORLD_LANDMARKS.demonFortressGate.x, fz = 0, fy = WORLD_LANDMARKS.fortressFloorY;
     const fort = new THREE.Group();
     fort.position.set(fx, fy, fz);
-    fort.name = 'DemonFortress_Exterior';
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 42, 92), this.mat.obsidianMagma);
+    wall.position.set(2, 20, 0); wall.castShadow = true;
+    fort.add(wall); this.colliders.push(wall);
 
-    // Massive dark obsidian curtain walls
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(10, 18, 42), this.mat.obsidianMagma);
-    wall.position.set(4, 9, 0);
-    wall.castShadow = true;
-    fort.add(wall);
-    this.colliders.push(wall);
+    const gateArch = new THREE.Mesh(new THREE.TorusGeometry(13, 2.4, 10, 24, Math.PI).rotateY(Math.PI / 2), this.mat.obsidianMagma);
+    gateArch.position.set(-6, 10, 0); fort.add(gateArch);
 
-    // Horned Demon King's Gate framing fortress entrance
-    const gateArch = new THREE.Mesh(
-      new THREE.TorusGeometry(6.2, 1.05, 10, 24, Math.PI).rotateY(Math.PI / 2),
-      this.mat.obsidianMagma
-    );
-    gateArch.position.set(-1.5, 5.8, 0);
-    fort.add(gateArch);
-
-    // Swept jagged demon horns crowning the gate!
-    for (const sz of [-5.2, 5.2]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(1.1, 7.6, 6), this.mat.obsidianMagma);
-      horn.position.set(-1.5, 12.2, sz);
-      horn.rotation.x = sz > 0 ? 0.52 : -0.52;
+    for (const sz of [-11, 11]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(2.2, 18, 6), this.mat.obsidianMagma);
+      horn.position.set(-6, 26, sz); horn.rotation.x = sz > 0 ? 0.52 : -0.52;
       fort.add(horn);
     }
 
-    // Glowing Violet Soul Prison Spires rising overhead (exact Figure 9 look!)
-    const violetMat = new THREE.MeshStandardMaterial({
-      color: 0x3b0764,
-      emissive: 0xa855f7,
-      emissiveIntensity: 2.0,
-      toneMapped: false,
-    });
-    for (const [sx, sz, h] of [[8, -14, 30], [8, 14, 30], [14, 0, 38]]) {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(4.2, h, 7), this.mat.obsidianMagma);
-      spire.position.set(sx, h * 0.5, sz);
-      fort.add(spire);
-      const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.4, 0), violetMat);
-      beacon.position.set(sx, h + 1.5, sz);
-      fort.add(beacon);
+    const violetMat = new THREE.MeshStandardMaterial({ color: 0x3b0764, emissive: 0xa855f7, emissiveIntensity: 1.85, toneMapped: false });
+    for (const [sx, sz, h] of [[14, -32, 68], [14, 32, 68], [26, 0, 86]]) {
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(8.5, h, 8), this.mat.obsidianMagma);
+      spire.position.set(sx, h * 0.5, sz); fort.add(spire);
+      const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), violetMat);
+      beacon.position.set(sx, h + 3, sz); fort.add(beacon);
     }
-
     this.group.add(fort);
   }
 
-  _buildAshAndEmberParticles() {
-    const count = 130;
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = 26 + Math.random() * 116;
-      pos[i * 3 + 1] = 1.5 + Math.random() * 16;
-      pos[i * 3 + 2] = -32 + Math.random() * 64;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.emberPoints = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({
-        color: 0xf97316,
-        size: 0.34,
-        transparent: true,
-        opacity: 0.85,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.group.add(this.emberPoints);
-  }
-
   update(dt, elapsedSec, worldState) {
-    // Watchtower beacon shifts crimson -> divine sapphire when claimed!
     if (this.watchtowerBeacon) {
       this.watchtowerBeacon.rotation.y += dt * 1.4;
       if (worldState.watchtowerClaimed && this.watchtowerBeacon.material !== this.mat.sapphireCore) {
         this.watchtowerBeacon.material = this.mat.sapphireCore;
       }
     }
-
-    // Ward-stones float & rotate until shattered
     for (const w of this.wardStones) {
-      const alive = worldState.wardStones[w.idx];
-      w.alive = alive;
-      w.mesh.visible = alive;
-      if (alive) {
-        w.mesh.rotation.y += dt * 1.2;
-      }
+      w.alive = worldState.wardStones[w.idx];
+      w.mesh.visible = w.alive;
+      if (w.alive) w.mesh.rotation.y += dt * 1.2;
     }
-
-    // Open physical Demon Bridge seal once all 3 ward-stones break!
-    if (this.bridgeSeal) {
-      this.bridgeSeal.visible = !worldState.demonBridgeOpen;
-    }
-
-    // Hide claimed caches
+    if (this.bridgeSeal) this.bridgeSeal.visible = !worldState.demonBridgeOpen;
     for (const c of this.caches) {
-      const opened = worldState.openedChests.has(c.id);
-      c.glow.visible = !opened;
-      if (!opened) c.glow.rotation.y += dt * 2.2;
-    }
-
-    // Gentle rising embers/ash
-    if (this.emberPoints) {
-      this.emberPoints.position.y = (elapsedSec * 0.9) % 4.5;
+      const open = worldState.openedChests.has(c.id);
+      c.glow.visible = !open;
+      if (!open) c.glow.rotation.y += dt * 2.2;
     }
   }
 }

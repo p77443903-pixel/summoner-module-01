@@ -4,7 +4,7 @@
   position: absolute;
   top: 66px;
   right: max(14px, env(safe-area-inset-right));
-  width: 176px;
+  width: 188px;
   padding: 6px;
   border-radius: 14px;
   background: var(--obsidian-glass);
@@ -16,8 +16,8 @@
 
 .world-minimap canvas {
   display: block;
-  width: 164px;
-  height: 108px;
+  width: 176px;
+  height: 116px;
   border-radius: 9px;
   border: 1px solid rgba(212, 164, 70, 0.32);
 }

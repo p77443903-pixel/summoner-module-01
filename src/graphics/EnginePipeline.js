@@ -64,7 +64,8 @@ export class EnginePipeline {
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.72;
+    // Lower IBL strength so ivory armor & stone floors keep crisp shadow depth without whiteout!
+    this.scene.environmentIntensity = 0.28;
     roomEnv.dispose();
     pmrem.dispose();
   }
@@ -72,11 +73,11 @@ export class EnginePipeline {
   _setupLights() {
     const b = this.currentBiome;
 
-    // 1. Hemisphere ambient fill (sky/ground bounce)
+    // 1. Hemisphere ambient fill (grounded shadow contrast)
     this.hemiLight = new THREE.HemisphereLight(b.hemiSky, b.hemiGround, b.hemiIntensity);
     this.scene.add(this.hemiLight);
 
-    // 2. Primary Sun Key Light with 2048x2048 PCFSoftShadowMap
+    // 2. Primary Sun Key Light with crisp 2048x2048 PCFSoftShadowMap following player!
     this.keyLight = new THREE.DirectionalLight(b.sunColor, b.sunIntensity);
     this.keyLight.position.set(...b.sunPos);
     this.keyLight.castShadow = true;
@@ -84,35 +85,42 @@ export class EnginePipeline {
       BALANCE_CONFIG.rendering.shadowMapSize,
       BALANCE_CONFIG.rendering.shadowMapSize
     );
-    this.keyLight.shadow.camera.near = 6;
-    this.keyLight.shadow.camera.far = 140;
-    const d = 34;
+    this.keyLight.shadow.camera.near = 10;
+    this.keyLight.shadow.camera.far = 360;
+    const d = 75;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
     this.keyLight.shadow.bias = -0.0005;
-    this.keyLight.shadow.normalBias = 0.04;
+    this.keyLight.shadow.normalBias = 0.06;
     this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
 
-    // 3. Cool Sapphire Fill Light (opposite key for sculpted plate armor contrast)
+    // 3. Cool Sapphire Fill Light (subtle contrast without washing shadows)
     this.fillLight = new THREE.DirectionalLight(b.fillColor, b.fillIntensity);
-    this.fillLight.position.set(-28, 18, -22);
+    this.fillLight.position.set(-70, 50, -60);
     this.scene.add(this.fillLight);
 
     // 4. Anime Rim Backlight (crisp hero silhouette pop!)
     this.rimLight = new THREE.DirectionalLight(b.rimColor, b.rimIntensity);
-    this.rimLight.position.set(-14, 24, -36);
+    this.rimLight.position.set(-45, 58, -90);
     this.scene.add(this.rimLight);
 
     // 5. Local Altar Sapphire Glow PointLight
-    this.altarLight = new THREE.PointLight(0x3b82f6, 18, 22, 1.5);
+    this.altarLight = new THREE.PointLight(0x3b82f6, 12, 26, 1.8);
     this.altarLight.position.set(0, 3.6, 0);
     this.scene.add(this.altarLight);
   }
 
+  followShadowTarget(pos) {
+    const sunOff = this.currentBiome.sunPos || [90, 120, 75];
+    this.keyLight.target.position.set(pos.x, pos.y, pos.z);
+    this.keyLight.position.set(pos.x + sunOff[0], pos.y + sunOff[1], pos.z + sunOff[2]);
+  }
+
   _setupSkyDome() {
-    const skyGeo = new THREE.SphereGeometry(260, 32, 20);
+    const skyGeo = new THREE.SphereGeometry(950, 32, 20);
     this.skyDome = new THREE.Mesh(skyGeo, this.materialLib.materials.skyDome);
     this.skyDome.frustumCulled = false;
     this.scene.add(this.skyDome);

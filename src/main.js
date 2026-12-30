@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BALANCE_CONFIG } from './config/balanceConfig.js';
 import { PBRMaterialLibrary } from './graphics/PBRMaterialLibrary.js';
 import { createCharacterMaterials } from './graphics/CharacterMaterials.js';
@@ -14,7 +15,7 @@ import { CombatVFX } from './characters/CombatVFX.js';
 import { DivineCovenantSystem } from './covenant/DivineCovenantSystem.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { WorldState } from './world/WorldState.js';
-import { WorldTerrain, getTerrainHeight, getRegionAt } from './world/WorldTerrain.js';
+import { WorldTerrain, getTerrainHeight, getRegionAt, WORLD_LANDMARKS } from './world/WorldTerrain.js';
 import { SacredLandsBuilder } from './world/SacredLandsBuilder.js';
 import { GoldenKingdomBuilder } from './world/GoldenKingdomBuilder.js';
 import { AshenAndDemonBuilder } from './world/AshenAndDemonBuilder.js';
@@ -23,13 +24,14 @@ import { MercenarySquad } from './world/MercenarySquad.js';
 import { CombatManager } from './enemies/CombatManager.js';
 
 /**
- * SUMMONER — Module 01: GOD Character + Gold Arena (FINAL COMPLETE BUILD)
- * Combines Milestones 1–4:
- *  - M1: AAA PBR Pipeline, IBL, Selective Bloom, BVH Raycast Camera, Mobile HUD + 9 Gilded Icons
- *  - M2: Articulated GOD Character (Sword + Dual Pistols, Animation FSM, 4-Player Divine Covenant)
- *  - M3: Full Gold Arena Cardinal Geography, 6-Step Temple Ritual, Royal NPCs & 7 Economy Rules
- *  - M4: 16 Role-AI Enemies, 6-Zone Demon Fortress, 3 Guardian Bosses, 4-Phase Final Demon Lord,
- *        Final Divine Covenant Overdrive & AAA Victory / Defeat Endgame Screens
+ * SUMMONER — Module 01: GOD Character + Gold Arena (AAA Overhaul Build)
+ *  - Exposure 0.85 + Bloom (0.96 / 0.22 / 0.35) — zero whiteout glare!
+ *  - BGMI-scale 1000x1000 sculpted open world + Frostfang Mountains + Grand Sea
+ *  - Blender 4.0 GLB Royal Lobby Pedestal + Full-Screen Live 3D Lobby Showcase
+ *  - True 3rd-Person Over-the-Shoulder Camera (height 3.45, dist 8.2, pitch ~20.6 deg)
+ *  - Auto-playing 10s Cinematic 6-Step GOD Temple Ritual (+ Skip button)
+ *  - Illustrated Contour-Shaded Tactical Minimap + Tap-to-Expand Full World Map
+ *  - Realistic Filtered-Noise Steel/Arcane/Drum Audio SFX
  */
 
 const canvas = document.getElementById('game-canvas');
@@ -41,7 +43,7 @@ const worldState = new WorldState();
 const sfx = new SoundEngine();
 const vfx = new CombatVFX(engine.scene, materialLib);
 
-// 1. Build Full Gold Arena World + 6-Zone Demon Fortress Interior
+// 1. Build 1000x1000 Gold Arena World + 6-Zone Demon Fortress Interior
 new WorldTerrain(engine.scene, materialLib);
 const sacredLands = new SacredLandsBuilder(engine.scene, materialLib, charMat);
 const goldenKingdom = new GoldenKingdomBuilder(engine.scene, materialLib, charMat);
@@ -49,7 +51,7 @@ const ashenDemon = new AshenAndDemonBuilder(engine.scene, materialLib, charMat);
 const fortress = new DemonFortressInterior(engine.scene, materialLib);
 const mercSquad = new MercenarySquad(engine.scene, materialLib, charMat);
 
-const getGroundY = (x, z) => (x >= 138 ? fortress.floorY : getTerrainHeight(x, z));
+const getGroundY = (x, z) => (x >= 342 ? fortress.floorY : getTerrainHeight(x, z));
 
 const allInteractables = [
   ...sacredLands.interactables,
@@ -58,19 +60,42 @@ const allInteractables = [
   ...fortress.interactables,
 ];
 
-// 2. Spawn Articulated GOD Character & 4-Player Divine Covenant Squad at GOD Temple Steps
+// 2. Spawn GOD Character on Blender-Sculpted Royal Lobby Pedestal!
+const spawn = WORLD_LANDMARKS.playerSpawn;
+const playerPos = new THREE.Vector3(spawn.x, getGroundY(spawn.x, spawn.z), spawn.z);
+let playerYaw = Math.PI * 0.42; // Turned heroically in Lobby 3/4 pose!
 const godRig = new GodCharacterRig(materialLib, charMat);
-const playerPos = new THREE.Vector3(-81.5, getGroundY(-81.5, -6.0), -6.0);
-let playerYaw = -Math.PI * 0.5;
 godRig.root.position.copy(playerPos);
 godRig.root.rotation.y = playerYaw;
 engine.scene.add(godRig.root);
 
+// Load Blender 4.0 GLB pedestal asset for Live 3D Lobby!
+let lobbyPedestal = null;
+const gltfLoader = new GLTFLoader();
+gltfLoader.load(
+  './assets/models/royal_lobby_pedestal.glb',
+  (gltf) => {
+    lobbyPedestal = gltf.scene;
+    lobbyPedestal.position.set(spawn.x, getGroundY(spawn.x, spawn.z) - 0.1, spawn.z);
+    lobbyPedestal.scale.setScalar(1.0);
+    lobbyPedestal.traverse((n) => {
+      if (n.isMesh) {
+        n.castShadow = true;
+        n.receiveShadow = true;
+      }
+    });
+    engine.scene.add(lobbyPedestal);
+  },
+  undefined,
+  () => { /* Non-fatal if pedestal unavailable */ }
+);
+
 const animCtrl = new GodAnimationController(godRig, vfx, sfx);
 const covenant = new DivineCovenantSystem(engine.scene, godRig, materialLib, charMat);
 
-// 3. Boss & Endgame UI + Combat Manager (16 Enemies + 3 Guardian Bosses + 4-Phase Final Demon Lord)
+// 3. Boss & Endgame UI + Combat Manager (16 Enemies + 4 Bosses)
 let gameEnded = false;
+let inLobby = true;
 
 const bossUi = new BossAndEndgameUI({
   onFinalCovenant: () => {
@@ -82,13 +107,7 @@ const bossUi = new BossAndEndgameUI({
 });
 
 const combatManager = new CombatManager(
-  engine.scene,
-  materialLib,
-  charMat,
-  fortress,
-  vfx,
-  sfx,
-  bossUi,
+  engine.scene, materialLib, charMat, fortress, vfx, sfx, bossUi,
   {
     onToast: (msg) => hud.showToast(msg),
     onEnemyKilled: (enemy) => {
@@ -111,14 +130,10 @@ const combatManager = new CombatManager(
     },
     onPlayerHit: (dmg) => {
       if (gameEnded) return;
-      const dead = hud.applyCombatDamage(dmg);
-      if (dead) {
+      if (hud.applyCombatDamage(dmg)) {
         gameEnded = true;
-        // Apply permanent-risk mercenary death check (DEC-008 LOCKED)
         for (const m of worldState.getLivingMercs()) {
-          if (Math.random() < BALANCE_CONFIG.economy.permanentDeathRiskFactor) {
-            m.status = 'FALLEN_LOST';
-          }
+          if (Math.random() < BALANCE_CONFIG.economy.permanentDeathRiskFactor) m.status = 'FALLEN_LOST';
         }
         bossUi.showDefeatScreen(worldState);
       }
@@ -126,7 +141,6 @@ const combatManager = new CombatManager(
   }
 );
 
-// Register all world, fortress, pillar & boss meshes with Raycast Camera Collider
 const worldColliders = [
   ...sacredLands.colliders,
   ...goldenKingdom.colliders,
@@ -135,9 +149,54 @@ const worldColliders = [
 ];
 const raycastCamera = new RaycastCamera(engine.camera, canvas, worldColliders);
 raycastCamera.setTarget(playerPos);
-raycastCamera.setAngles(Math.PI * 0.52, 0.24, 9.2);
+// Live 3D Lobby Hero Angle (GOD stands center-left showing off cape, ivory-gold armor & mountains!)
+raycastCamera.setAngles(0.95, 0.2, 5.8);
 
-// 4. World Panels (Minimap, Region Banner, Interact Pill, NPC/Economy Modals, Merc Command Pill)
+// 4. Streamlined Automatic 10s Cinematic 6-Step GOD Temple Ritual (+ Skip!)
+let ritualCinematicActive = false;
+let ritualElapsed = 0;
+let lastRitualStepIdx = 0;
+const ritualStepTimes = [0, 1.8, 3.6, 5.4, 7.4, 9.6];
+
+function startTempleRitualCinematic() {
+  if (worldState.templeRitualComplete || ritualCinematicActive) return;
+  ritualCinematicActive = true;
+  ritualElapsed = 0;
+  lastRitualStepIdx = worldState.templeRitualStep;
+  worldHud.setRitualSkipVisible(true);
+  advanceRitualStepUI();
+}
+
+function skipTempleRitualCinematic() {
+  ritualCinematicActive = false;
+  worldHud.setRitualSkipVisible(false);
+  while (!worldState.templeRitualComplete) {
+    worldState.advanceTempleRitual();
+  }
+  covenant.reinforceLink();
+  hud.syncWorldStatus(worldState);
+  hud.showToast('DIVINE ALTAR AWAKENED · MARCH TO GOLDEN KINGDOM');
+  raycastCamera.setAngles(-Math.PI * 0.5, BALANCE_CONFIG.camera.defaultPitch, BALANCE_CONFIG.camera.defaultDistance);
+}
+
+function advanceRitualStepUI() {
+  const stepDef = worldState.advanceTempleRitual();
+  if (!stepDef) return;
+  hud.showToast(`RITUAL ${stepDef.step}/6 · ${stepDef.label.toUpperCase()}`);
+  if (stepDef.step === 2) sfx.playStoneGateOpen();
+  else if (stepDef.step === 3 || stepDef.step === 4) {
+    sfx.playDivineShockwave();
+    animCtrl.triggerDivinePower(playerYaw);
+  } else if (stepDef.step === 5) {
+    sfx.playCovenantPulse('xp');
+    covenant.reinforceLink();
+  } else {
+    sfx.playCovenantPulse('hp');
+  }
+  hud.syncWorldStatus(worldState);
+}
+
+// 5. World HUD Panels (Illustrated Minimap, Full Map Modal, NPC/Economy Modals, Skip Ritual)
 const worldHud = new WorldHudPanels(worldState, {
   onToast: (msg) => hud.showToast(msg),
   onStateChange: (msg) => {
@@ -152,18 +211,19 @@ const worldHud = new WorldHudPanels(worldState, {
     sfx.playCovenantPulse('hp');
   },
   onInteract: (item) => handleInteract(item),
+  onSkipRitual: () => skipTempleRitualCinematic(),
 });
 
 let altarPulse = 0;
 let hazardCooldown = 0;
 let vaultClaimed = false;
 
-function checkWardStoneHits(origin, range = 5.5) {
+function checkWardStoneHits(origin, range = 9.0) {
   for (const ws of ashenDemon.wardStones) {
     if (!ws.alive) continue;
     if (origin.distanceTo(ws.pos) <= range) {
       ws.hp -= 50;
-      vfx.spawnShockwaveRing(ws.pos, 0xdc2626, 2.8);
+      vfx.spawnShockwaveRing(ws.pos, 0xdc2626, 4.2);
       if (ws.hp <= 0) {
         const res = worldState.breakWardStone(ws.idx);
         hud.syncWorldStatus(worldState);
@@ -180,48 +240,31 @@ function checkWardStoneHits(origin, range = 5.5) {
 }
 
 const triggerPrimaryAttack = () => {
-  if (gameEnded) return;
+  if (gameEnded || inLobby) return;
   const res = animCtrl.triggerAttack(playerYaw);
   const forgeBonus = 1 + (worldState.forgeLevel - 1) * 0.22;
   if (res?.type === 'sword') {
     altarPulse = res.comboStep === 4 ? 1.35 : 0.7;
     const dmg = BALANCE_CONFIG.godCharacter.swordComboDamage[res.comboStep - 1] * forgeBonus;
-    checkWardStoneHits(playerPos, 5.5);
-    combatManager.playerAttackHit(playerPos, 4.6, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0);
+    checkWardStoneHits(playerPos, 7.5);
+    combatManager.playerAttackHit(playerPos, 4.8, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0);
   } else if (res?.type === 'pistol') {
     altarPulse = 0.45;
     const dmg = BALANCE_CONFIG.godCharacter.pistolBoltDamage * forgeBonus;
-    checkWardStoneHits(playerPos, 28);
-    combatManager.playerAttackHit(playerPos, 26, dmg, 'pistols', engine.camera, false);
+    checkWardStoneHits(playerPos, 36);
+    combatManager.playerAttackHit(playerPos, 32, dmg, 'pistols', engine.camera, false);
   } else if (res?.type === 'reload') {
     hud.showToast('CRYSTAL CHAMBER RELOAD');
   }
 };
 
-function advanceRitualSequence() {
-  const stepDef = worldState.advanceTempleRitual();
-  if (!stepDef) return;
-  hud.showToast(`RITUAL ${stepDef.step}/6 · ${stepDef.label.toUpperCase()}`);
-  sfx.playCovenantPulse(stepDef.step >= 3 ? 'xp' : 'hp');
-  if (stepDef.step === 3 || stepDef.step === 4) {
-    animCtrl.triggerDivinePower(playerYaw);
-  } else if (stepDef.step === 5) {
-    covenant.reinforceLink();
-  }
-  hud.syncWorldStatus(worldState);
-}
-
 function handleInteract(item) {
   if (!item) return;
-  if (item.type === 'ritual') {
-    advanceRitualSequence();
-  } else if (item.type === 'npc') {
-    worldHud.openNpcModal(item.npcId);
-  } else if (item.type === 'forge') {
-    worldHud.openForgeModal();
-  } else if (item.type === 'guild') {
-    worldHud.openGuildAndCouncilModal();
-  } else if (item.type === 'watchtower') {
+  if (item.type === 'ritual') startTempleRitualCinematic();
+  else if (item.type === 'npc') worldHud.openNpcModal(item.npcId);
+  else if (item.type === 'forge') worldHud.openForgeModal();
+  else if (item.type === 'guild') worldHud.openGuildAndCouncilModal();
+  else if (item.type === 'watchtower') {
     if (worldState.claimWatchtower()) {
       sfx.playDivineShockwave();
       hud.showToast('EASTERN WATCHTOWER RECLAIMED · MAP EXPANDED');
@@ -229,7 +272,7 @@ function handleInteract(item) {
     }
   } else if (item.type === 'secret_wall') {
     if (fortress.openSecretWall(item.ref)) {
-      sfx.playDivineShockwave();
+      sfx.playStoneGateOpen();
       hud.showToast('HIDDEN PASSAGE UNSEALED!');
     }
   } else if (item.type === 'vault_loot') {
@@ -253,37 +296,26 @@ function handleInteract(item) {
 
 const hud = new HudController({
   onEnterArena: () => {
-    const { character, arena } = selection.getActiveLoadout();
-    raycastCamera.setAngles(Math.PI * 0.56, 0.22, 8.2);
-    if (worldState.templeRitualStep === 0) advanceRitualSequence();
+    inLobby = false;
+    if (lobbyPedestal) lobbyPedestal.visible = false;
+    playerYaw = -Math.PI * 0.5;
+    raycastCamera.setAngles(-Math.PI * 0.5, BALANCE_CONFIG.camera.defaultPitch, BALANCE_CONFIG.camera.defaultDistance);
     hud.syncWorldStatus(worldState);
-    console.info(`[SUMMONER] Gold Arena LIVE: ${character.name} -> ${arena.name}`);
+    const { character, arena } = selection.getActiveLoadout();
+    console.info(`[SUMMONER] 1000x1000 Gold Arena LIVE: ${character.name} -> ${arena.name}`);
   },
   onAttack: () => triggerPrimaryAttack(),
   onSwapWeapon: (mode) => {
     godRig.setWeaponMode(mode);
     sfx.playWeaponSwap();
   },
-  onDefence: () => {
-    animCtrl.triggerDefence();
-    altarPulse = 1.15;
-  },
-  onSupport: () => {
-    animCtrl.triggerSupport();
-    covenant.shareHP();
-    altarPulse = 1.35;
-  },
+  onDefence: () => { animCtrl.triggerDefence(); altarPulse = 1.0; },
+  onSupport: () => { animCtrl.triggerSupport(); covenant.shareHP(); altarPulse = 1.25; },
   onCovenantShare: (type) => {
-    if (type === 'hp') {
-      animCtrl.triggerSupport();
-      covenant.shareHP();
-    } else if (type === 'xp') {
-      animCtrl.triggerSupport();
-      covenant.shareXP();
-    } else if (type === 'link') {
-      covenant.reinforceLink();
-      sfx.playCovenantPulse('xp');
-    } else if (type === 'loot') {
+    if (type === 'hp') { animCtrl.triggerSupport(); covenant.shareHP(); }
+    else if (type === 'xp') { animCtrl.triggerSupport(); covenant.shareXP(); }
+    else if (type === 'link') { covenant.reinforceLink(); sfx.playCovenantPulse('xp'); }
+    else if (type === 'loot') {
       covenant.requestAllyReturn();
       sfx.playCovenantPulse('hp');
       setTimeout(() => {
@@ -302,31 +334,23 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (keys.has(k)) return;
   keys.add(k);
-
+  if (inLobby) return;
   if (k === 'j') triggerPrimaryAttack();
   else if (k === 'k' || k === 'f') {
     if (activeInteractable && k === 'f') handleInteract(activeInteractable);
-    else {
-      animCtrl.triggerDefence();
-      hud.showToast('HEXAGONAL SAPPHIRE WARD ACTIVE');
-    }
+    else { animCtrl.triggerDefence(); hud.showToast('HEXAGONAL SAPPHIRE WARD ACTIVE'); }
   } else if (k === 'e') {
     if (activeInteractable) handleInteract(activeInteractable);
-    else {
-      animCtrl.triggerSupport();
-      covenant.shareHP();
-      hud.showToast('DIVINE COVENANT HP PULSE');
-    }
+    else { animCtrl.triggerSupport(); covenant.shareHP(); }
   } else if (k === 'q' || k === ' ') {
     e.preventDefault();
     animCtrl.triggerDivinePower(playerYaw);
-    checkWardStoneHits(playerPos, 9.0);
-    combatManager.playerAttackHit(playerPos, 9.0, BALANCE_CONFIG.godCharacter.divinePowerDamage, 'sword', engine.camera, true);
+    checkWardStoneHits(playerPos, 14);
+    combatManager.playerAttackHit(playerPos, 11, BALANCE_CONFIG.godCharacter.divinePowerDamage, 'sword', engine.camera, true);
     covenant.reinforceLink();
     hud.showToast('DIVINE POWER SHOCKWAVE');
-  } else if (k === 'v') {
-    animCtrl.triggerVictorySalute();
-  } else if (k === 'tab' || k === '1' || k === '2') {
+  } else if (k === 'v') animCtrl.triggerVictorySalute();
+  else if (k === 'tab' || k === '1' || k === '2') {
     e.preventDefault();
     const want = k === '1' ? 'sword' : k === '2' ? 'pistols' : null;
     if (!want || godRig.activeWeapon !== want) document.getElementById('btn-swap')?.click();
@@ -346,7 +370,50 @@ function animate(now) {
   lastTime = now;
   elapsedSec += dt;
 
-  // Input
+  // Live 3D Lobby Hero Rotation!
+  if (inLobby) {
+    playerYaw += dt * 0.25;
+    godRig.root.position.set(spawn.x, getGroundY(spawn.x, spawn.z) + 0.72, spawn.z);
+    godRig.root.rotation.y = playerYaw;
+    if (lobbyPedestal) lobbyPedestal.rotation.y = Math.sin(elapsedSec * 0.4) * 0.08;
+    // Offset camera slightly right so GOD stands heroically center-left!
+    engine.camera.position.set(spawn.x + 5.6, getGroundY(spawn.x, spawn.z) + 2.55, spawn.z + 4.4);
+    engine.camera.lookAt(spawn.x + 1.15, getGroundY(spawn.x, spawn.z) + 1.85, spawn.z);
+    engine.followShadowTarget(playerPos);
+    materialLib.update(elapsedSec);
+    sacredLands.update(dt, elapsedSec, worldState);
+    animCtrl.update(dt, elapsedSec, 0);
+    covenant.update(dt, elapsedSec, playerYaw, getGroundY);
+    engine.render();
+    return;
+  }
+
+  // Automatic Cinematic 6-Step GOD Temple Ritual Playback (10–12s + Skip!)
+  if (ritualCinematicActive) {
+    ritualElapsed += dt;
+    const tPos = WORLD_LANDMARKS.godTemple;
+    const ang = ritualElapsed * 0.52;
+    engine.camera.position.set(tPos.x + Math.cos(ang) * 26, getGroundY(tPos.x, tPos.z) + 14 + Math.sin(ritualElapsed * 0.4) * 3, tPos.z + Math.sin(ang) * 26);
+    engine.camera.lookAt(tPos.x, getGroundY(tPos.x, tPos.z) + 6, tPos.z);
+    if (lastRitualStepIdx < 6 && ritualElapsed >= ritualStepTimes[lastRitualStepIdx]) {
+      lastRitualStepIdx++;
+      advanceRitualStepUI();
+    }
+    if (ritualElapsed >= 11.2 || worldState.templeRitualComplete) {
+      ritualCinematicActive = false;
+      worldHud.setRitualSkipVisible(false);
+    }
+    engine.followShadowTarget(playerPos);
+    materialLib.update(elapsedSec);
+    sacredLands.update(dt, elapsedSec, worldState);
+    animCtrl.update(dt, elapsedSec, 0);
+    covenant.update(dt, elapsedSec, playerYaw, getGroundY);
+    vfx.update(dt);
+    engine.render();
+    return;
+  }
+
+  // Normal BGMI-Scale Gameplay Loop
   let ix = hud.moveInput.x;
   let iy = hud.moveInput.y;
   if (keys.has('w') || keys.has('arrowup')) iy -= 1;
@@ -363,22 +430,22 @@ function animate(now) {
     raycastCamera.getForwardXZ(forwardVec);
     raycastCamera.getRightXZ(rightVec);
     moveVec.set(0, 0, 0).addScaledVector(forwardVec, -iy).addScaledVector(rightVec, ix).normalize();
-    const moveSpeed = sprinting ? BALANCE_CONFIG.godCharacter.moveSpeedRun * 1.45 : BALANCE_CONFIG.godCharacter.moveSpeedWalk * 1.3;
+    const moveSpeed = sprinting ? 22.0 : 12.5; // Brisk heroic traversal across 1000x1000 open world!
     speedRatio = sprinting ? 1.0 : Math.min(0.62, mag * 0.62);
 
-    const nextX = THREE.MathUtils.clamp(playerPos.x + moveVec.x * moveSpeed * dt, -142, 262);
-    const nextZ = THREE.MathUtils.clamp(playerPos.z + moveVec.z * moveSpeed * dt, -46, 38);
+    const nextX = THREE.MathUtils.clamp(playerPos.x + moveVec.x * moveSpeed * dt, -470, 468);
+    const nextZ = THREE.MathUtils.clamp(playerPos.z + moveVec.z * moveSpeed * dt, -240, 225);
 
-    const inFlankLane = nextZ > 24 && nextZ < 36;
-    if (!worldState.demonBridgeOpen && !inFlankLane && nextX > 65.0 && playerPos.x <= 65.5) {
+    const inFlankLane = nextZ > 112 && nextZ < 142;
+    if (!worldState.demonBridgeOpen && !inFlankLane && nextX > 234 && playerPos.x <= 236) {
       playerPos.z = nextZ;
-      hud.showToast('BRIDGE SEALED · BREAK 3 WARD-STONES OR USE SOUTH FLANK');
+      hud.showToast('BRIDGE SEALED · BREAK 3 WARD-STONES OR USE SOUTH CANYON FLANK');
     } else {
       playerPos.x = nextX;
       playerPos.z = nextZ;
-      if (inFlankLane && nextX > 68 && !worldState.flankRouteDiscovered) {
+      if (inFlankLane && nextX > 240 && !worldState.flankRouteDiscovered) {
         worldState.flankRouteDiscovered = true;
-        hud.showToast('HIDDEN FLANK ROUTE DISCOVERED');
+        hud.showToast('HIDDEN CANYON FLANK DISCOVERED');
       }
     }
 
@@ -393,7 +460,6 @@ function animate(now) {
   godRig.root.position.copy(playerPos);
   godRig.root.rotation.y = playerYaw;
 
-  // Dynamic Biome Atmosphere Blending
   const region = getRegionAt(playerPos.x, playerPos.z);
   if (worldState.currentRegionLabel !== region.label) {
     worldState.currentRegion = region.id;
@@ -403,11 +469,10 @@ function animate(now) {
     hud.syncWorldStatus(worldState);
   }
 
-  // Ancient Ruins Runic Plates
   for (const plate of sacredLands.plates) {
-    if (!plate.active && playerPos.distanceTo(plate.pos) < 2.2) {
+    if (!plate.active && playerPos.distanceTo(plate.pos) < 3.6) {
       plate.active = true;
-      plate.mat.emissiveIntensity = 2.4;
+      plate.mat.emissiveIntensity = 2.0;
       const res = worldState.pressRuinsPlate(plate.idx);
       hud.showToast(res === 'solved' ? 'ANCIENT RUINS SOLVED · RELIC CHEST UNLOCKED' : `RUNIC PLATE ${plate.idx + 1}/3 ACTIVATED`);
       sfx.playCovenantPulse('xp');
@@ -415,11 +480,10 @@ function animate(now) {
     }
   }
 
-  // Hazards (Guardian Grounds + Corrupted Wilds + Fortress Magma/Snare)
   hazardCooldown = Math.max(0, hazardCooldown - dt);
   if (hazardCooldown <= 0 && !gameEnded) {
     for (const tr of sacredLands.traps) {
-      if (tr.armed && playerPos.distanceTo(tr.pos) < 1.8) {
+      if (tr.armed && playerPos.distanceTo(tr.pos) < 3.0) {
         hud.applyHazardDamage(animCtrl.isGuarding ? 18 : 65);
         hud.showToast(animCtrl.isGuarding ? 'GUARDIAN TRAP BLOCKED' : 'GUARDIAN TRAP HIT');
         hazardCooldown = 1.1;
@@ -441,7 +505,6 @@ function animate(now) {
     }
   }
 
-  // Closest Interactable
   let nearest = null;
   let bestDist = Infinity;
   for (const it of allInteractables) {
@@ -451,19 +514,16 @@ function animate(now) {
     if (it.type === 'secret_wall' && it.ref.open) continue;
     if (it.type === 'vault_loot' && vaultClaimed) continue;
     const d = playerPos.distanceTo(it.pos);
-    if (d < it.radius && d < bestDist) {
-      bestDist = d;
-      nearest = it;
-    }
+    if (d < it.radius && d < bestDist) { bestDist = d; nearest = it; }
   }
   activeInteractable = nearest;
   worldHud.setActiveInteractable(nearest);
 
-  engine.altarLight.position.set(playerPos.x, playerPos.y + 3.4, playerPos.z);
+  engine.altarLight.position.set(playerPos.x, playerPos.y + 3.6, playerPos.z);
   if (altarPulse > 0.001) altarPulse = Math.max(0, altarPulse - dt * 1.6);
-  engine.altarLight.intensity = 14 + Math.sin(elapsedSec * 2.1) * 2.8 + altarPulse * 20;
+  engine.altarLight.intensity = 8 + Math.sin(elapsedSec * 2.1) * 1.5 + altarPulse * 14;
+  engine.followShadowTarget(playerPos);
 
-  // Update simulation systems
   materialLib.update(elapsedSec);
   sacredLands.update(dt, elapsedSec, worldState);
   goldenKingdom.update(dt, elapsedSec);
@@ -481,28 +541,29 @@ function animate(now) {
 
   hud.update(dt);
   hud.updateSquadBars(covenant.getSquadSummary());
-  worldHud.drawMinimap(playerPos, playerYaw, covenant.allies);
+  worldHud.drawMinimap(playerPos, playerYaw, covenant.allies, combatManager.bosses);
 
   engine.render();
 }
 
-// Read-only / QA inspection API (zero UI debug buttons!)
 window.__SUMMONER_STAGE__ = {
   teleportTo: (x, z) => { playerPos.set(x, getGroundY(x, z), z); },
-  advanceRitual: () => advanceRitualSequence(),
+  startRitual: () => startTempleRitualCinematic(),
+  skipRitual: () => skipTempleRitualCinematic(),
   loadCharacterModel: (url) => godRig.loadCharacterModel(url),
   getQAStatus: () => ({
     region: worldState.currentRegionLabel,
-    enemyCountTotal: combatManager.enemies.length,
-    enemyCountAlive: combatManager.enemies.filter((e) => e.alive).length,
-    bossCountTotal: combatManager.bosses.length,
-    bossesDefeated: combatManager.bossesDefeatedCount,
-    finalLordPhase: combatManager.bosses.find((b) => b.id === 'finalDemonLord')?.phase,
-    finalLordDefeated: combatManager.finalLordDefeated,
-    throneIntact: fortress.throneIntact,
-    colliderCount: worldColliders.length,
-    character: selection.selectedCharacterId,
-    arena: selection.selectedArenaId,
+    worldScale: '1000x1000',
+    exposure: engine.renderer.toneMappingExposure,
+    bloom: {
+      threshold: engine.bloomPass.threshold,
+      strength: engine.bloomPass.strength,
+      radius: engine.bloomPass.radius,
+    },
+    inLobby,
+    ritualStep: worldState.templeRitualStep,
+    enemyCount: combatManager.enemies.length,
+    bossCount: combatManager.bosses.length,
   }),
 };
 

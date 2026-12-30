@@ -34,7 +34,7 @@ export class CombatManager {
   }
 
   _groundY(x, z) {
-    return x >= 138 ? this.fortress.floorY : getTerrainHeight(x, z);
+    return x >= 342 ? this.fortress.floorY : getTerrainHeight(x, z);
   }
 
   _spawnEnemy(typeId, x, z) {
@@ -71,26 +71,26 @@ export class CombatManager {
 
   _spawnAll16BestiaryUnits() {
     // A. Sacred Lands — 4 Units (Figure 10)
-    this._spawnEnemy('corrupted_wolf', -106, 12);
-    this._spawnEnemy('crystal_beetle', -82, 20);
-    this._spawnEnemy('ancient_golem', -68, 22);
-    this._spawnEnemy('fallen_guardian', -66, -24);
+    this._spawnEnemy('corrupted_wolf', -325, 42);
+    this._spawnEnemy('crystal_beetle', -245, 76);
+    this._spawnEnemy('ancient_golem', -232, 92);
+    this._spawnEnemy('fallen_guardian', -222, -98);
 
     // B. Demon Army — 6 Units (Figure 11 — Ashen Frontier & Demon Territory)
-    this._spawnEnemy('demon_soldier', 38, -2);
-    this._spawnEnemy('demon_archer', 48, -18);
-    this._spawnEnemy('demon_berserker', 54, 6);
-    this._spawnEnemy('demon_mage', 58, -8);
-    this._spawnEnemy('demon_flyer', 46, 12);
-    this._spawnEnemy('demon_beast', 92, -6);
+    this._spawnEnemy('demon_soldier', 175, -6);
+    this._spawnEnemy('demon_archer', 196, -58);
+    this._spawnEnemy('demon_berserker', 208, 22);
+    this._spawnEnemy('demon_mage', 216, -24);
+    this._spawnEnemy('demon_flyer', 194, 34);
+    this._spawnEnemy('demon_beast', 286, -26);
 
-    // C. Demon Fortress Elites — 6 Units (Figure 12 — Inside 6-Zone Fortress)
-    this._spawnEnemy('abyss_knight', 152, -4);
-    this._spawnEnemy('soul_watcher', 156, 6);
-    this._spawnEnemy('executioner', 176, 16);
-    this._spawnEnemy('soul_witch', 176, -12);
-    this._spawnEnemy('shadow_stalker', 194, -18);
-    this._spawnEnemy('hellbeast', 212, 12);
+    // C. Demon Fortress Elites — 6 Units (Figure 12 — Inside 6-Zone Fortress X: 342..470)
+    this._spawnEnemy('abyss_knight', 356, -4);
+    this._spawnEnemy('soul_watcher', 360, 6);
+    this._spawnEnemy('executioner', 380, 16);
+    this._spawnEnemy('soul_witch', 380, -12);
+    this._spawnEnemy('shadow_stalker', 398, -18);
+    this._spawnEnemy('hellbeast', 416, 12);
   }
 
   _spawnBoss(id, x, z) {
@@ -124,25 +124,28 @@ export class CombatManager {
   }
 
   _spawnAll4Bosses() {
-    this._spawnBoss('dreadMarshal', 182, 12);   // Zone 2: Bloodstone Courtyard
-    this._spawnBoss('soulMatriarch', 182, -17); // Zone 3: Soul Prison
-    this._spawnBoss('abyssalDragon', 212, -15); // Zone 4: Ritual Chamber
-    this._spawnBoss('finalDemonLord', 250, 0);  // Zone 6: Throne Hall (LOCKED Win Condition!)
+    this._spawnBoss('dreadMarshal', 386, 12);   // Zone 2: Bloodstone Courtyard
+    this._spawnBoss('soulMatriarch', 386, -17); // Zone 3: Soul Prison
+    this._spawnBoss('abyssalDragon', 416, -15); // Zone 4: Ritual Chamber
+    this._spawnBoss('finalDemonLord', 454, 0);  // Zone 6: Throne Hall (LOCKED Win Condition!)
   }
 
   _spawnTelegraph(pos, radius, duration, color, onImpact) {
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.48,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const m = new THREE.Mesh(this._telegraphGeo, mat);
-    m.position.set(pos.x, pos.y + 0.14, pos.z);
-    m.scale.setScalar(0.4);
-    this.scene.add(m);
-    this.telegraphs.push({ mesh: m, radius, age: 0, duration, onImpact });
+    // Sleek glowing outer rim + translucent pulsing inner fill (opacity: 0.25!)
+    const g = new THREE.Group();
+    g.position.set(pos.x, pos.y + 0.16, pos.z);
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(0.88, 1.0, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false })
+    );
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(0.88, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+    );
+    g.add(rim, fill);
+    g.scale.setScalar(radius);
+    this.scene.add(g);
+    this.telegraphs.push({ mesh: g, fillMat: fill.material, rimMat: rim.material, radius, age: 0, duration, onImpact });
   }
 
   playerAttackHit(origin, range, baseDmg, weaponMode, camera, isParryCounter = false) {
@@ -223,8 +226,8 @@ export class CombatManager {
       b.phase = 2;
       this.sfx.playBossRoar();
       this.callbacks.onToast?.('PHASE 2/4 · WRATH OF THE ABYSS — WATCHERS SUMMONED!');
-      this._spawnEnemy('abyss_knight', 240, -6);
-      this._spawnEnemy('soul_watcher', 242, 6);
+      this._spawnEnemy('abyss_knight', 444, -6);
+      this._spawnEnemy('soul_watcher', 446, 6);
     }
     if (ratio <= th[2] && !b.phaseFlags.p3) {
       b.phaseFlags.p3 = true;
@@ -295,17 +298,21 @@ export class CombatManager {
   }
 
   update(dt, elapsedSec, playerPos, isGuarding, isParrying, camera) {
-    // 1. Tick active telegraphed ground warnings
+    // 1. Tick active sleek translucent telegraph rings
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i];
       tg.age += dt;
       const k = Math.min(1, tg.age / tg.duration);
-      tg.mesh.scale.setScalar(0.4 + k * tg.radius);
-      tg.mesh.material.opacity = 0.25 + k * 0.55;
+      const pulse = 0.22 + 0.08 * Math.sin(elapsedSec * 16);
+      if (tg.fillMat) {
+        tg.fillMat.opacity = Math.min(0.28, pulse * (0.5 + k * 0.7));
+        tg.rimMat.opacity = 0.45 + k * 0.42;
+      }
       if (k >= 1) {
         tg.onImpact?.();
         this.scene.remove(tg.mesh);
-        tg.mesh.material.dispose();
+        tg.fillMat?.dispose();
+        tg.rimMat?.dispose();
         this.telegraphs.splice(i, 1);
       }
     }

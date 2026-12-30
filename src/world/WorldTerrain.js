@@ -2,189 +2,240 @@ import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 
 /**
- * SUMMONER — Module 01: Gold Arena Full Cardinal Heightmap Terrain (Figure 6)
+ * SUMMONER — Module 01: BGMI-SCALE 1000 x 1000 Gold Arena Open World Terrain (Figure 6)
  *
- * Exact Locked Cardinal Coordinates:
- *  - WEST   (X: -145..-52): Sacred Lands (lush forest hills, waterfall cliffs, temple plateau)
- *  - CENTER (X: -52..+22):  Golden Kingdom (raised gilded citadel plateau)
- *  - NORTH  (Z: -105..-58): Frostfang Mountains (snow-capped alpine peaks)
- *  - SOUTH  (Z: +46..+105): Grand Sea (animated sapphire ocean shader)
- *  - BORDER (X: +22..+68):  Ashen Frontier (battlefield trenches & canyon flank route)
- *  - EAST   (X: +72..+160): Demon Territory (separated by molten chasm, obsidian peaks)
+ * Exact Locked Cardinal Coordinates (X, Z in [-500, +500]):
+ *  - WEST   (X: -500..-180): Sacred Lands (rolling emerald valleys, cliffs, elevated GOD Temple hill)
+ *  - CENTER (X: -180..+140): Golden Kingdom (grand raised citadel plateau & wide stone roads)
+ *  - NORTH  (Z: -500..-260): Frostfang Mountains (towering 120–220 unit snow-capped alpine range!)
+ *  - SOUTH  (Z: +260..+500): Grand Sea (animated deep-sapphire ocean #0F294A + coastal cliffs)
+ *  - BORDER (X: +140..+240): Ashen Frontier (60-unit medieval stone wall, Golden Gate, Battlefield)
+ *  - EAST   (X: +240..+500): Separated Demon Territory (chasm + obsidian bridge + Corrupted Wilds + Fortress)
  */
 
 const noise2D = createNoise2D(() => 0.314159);
 
+function fbm(x, z, octaves = 4) {
+  let sum = 0;
+  let amp = 1.0;
+  let freq = 1.0;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += noise2D(x * freq, z * freq) * amp;
+    norm += amp;
+    amp *= 0.48;
+    freq *= 2.08;
+  }
+  return sum / norm;
+}
+
 /**
- * Fast deterministic world ground height sampler used by props, NPCs, chests,
- * player, allies, and mercenaries so nothing ever floats or sinks!
+ * Shared key landmark coordinates (single source of truth for world builders & minimap!)
+ */
+export const WORLD_LANDMARKS = {
+  godTemple: { x: -290, z: -20 },
+  playerSpawn: { x: -262, z: -20 }, // Facing West toward grand Acropolis staircase
+  luminousForest: { x: -355, z: 58 },
+  ancientRuins: { x: -232, z: 88 },
+  celestialWaterfalls: { x: -365, z: -135 },
+  guardianGrounds: { x: -222, z: -102 },
+  goldenKingdom: { x: -35, z: 0 },
+  kingAldric: { x: -35, z: -36 },
+  queenElara: { x: -68, z: -12 },
+  seraphina: { x: -4, z: 14 },
+  forge: { x: -68, z: 32 },
+  guild: { x: 6, z: -42 },
+  goldenGate: { x: 146, z: 0 },
+  westernBastion: { x: 138, z: -78 },
+  easternWatchtower: { x: 196, z: -72 },
+  ashenBattlefield: { x: 188, z: 12 },
+  demonOutpost: { x: 224, z: 4 },
+  flankLaneZ: 126,
+  chasmCenterX: 248,
+  demonWilds: { x: 282, z: -42 },
+  infernalWastes: { x: 312, z: 42 },
+  demonFortressGate: { x: 342, z: 0 },
+  fortressFloorY: 8.5,
+};
+
+/**
+ * Continuous heightmap sampler for 1000 x 1000 Gold Arena
  */
 export function getTerrainHeight(x, z) {
-  let h = 0.0;
+  let h = 2.0 + fbm(x * 0.0045, z * 0.0045, 4) * 14.0;
 
-  // Base organic rolling fantasy relief
-  const roll =
-    noise2D(x * 0.022, z * 0.022) * 2.1 +
-    noise2D(x * 0.065, z * 0.065) * 0.72;
-  h += roll * 0.55;
-
-  // North: Frostfang Mountains alpine wall (Z < -48)
-  if (z < -42) {
-    const t = THREE.MathUtils.smoothstep(-z, 42, 92);
-    const ridge = Math.abs(noise2D(x * 0.038, z * 0.038)) * 18 + Math.abs(noise2D(x * 0.09, z * 0.09)) * 7;
-    h += t * (16 + ridge);
+  // Gentle winding West->East highway flattening (Z ≈ 0)
+  const roadDist = Math.abs(z - Math.sin(x * 0.008) * 18);
+  if (x > -275 && x < 235 && roadDist < 16) {
+    const rb = THREE.MathUtils.smoothstep(roadDist, 6, 16);
+    h = THREE.MathUtils.lerp(4.0, h, rb);
   }
 
-  // South: Grand Sea coastal slope (Z > 36)
-  if (z > 32) {
-    const coastal = THREE.MathUtils.smoothstep(z, 34, 58);
-    // Keep Southern hidden flank aqueduct ledge walkable around X: 20..76, Z: 28..35
-    h = THREE.MathUtils.lerp(h, -4.6, coastal);
-  }
-
-  // West: Sacred Lands gentle terraced hills + carved Celestial Waterfall cliff
-  if (x < -52) {
-    const templeDist = Math.hypot(x - -92, z - -6);
-    if (templeDist < 19) {
-      const blend = THREE.MathUtils.smoothstep(templeDist, 12, 19);
-      h = THREE.MathUtils.lerp(2.4, h, blend);
+  // WEST — Sacred Lands elevated GOD Temple Hill (-290, -20)
+  if (x < -175) {
+    const templeDist = Math.hypot(x - WORLD_LANDMARKS.godTemple.x, z - WORLD_LANDMARKS.godTemple.z);
+    if (templeDist < 62) {
+      const tb = THREE.MathUtils.smoothstep(templeDist, 28, 62);
+      h = THREE.MathUtils.lerp(18.0, h, tb);
     }
-    // Ruins flat courtyard
-    const ruinsDist = Math.hypot(x - -72, z - 24);
-    if (ruinsDist < 14) {
-      const blend = THREE.MathUtils.smoothstep(ruinsDist, 9, 14);
-      h = THREE.MathUtils.lerp(0.6, h, blend);
+    // Celestial Waterfalls tall cliff face (-365, -135)
+    const wfCliff = Math.hypot((x - -365) * 0.72, z - -165);
+    if (wfCliff < 68) {
+      const cb = THREE.MathUtils.smoothstep(wfCliff, 24, 68);
+      h = THREE.MathUtils.lerp(66.0, h, cb);
     }
-    // Guardian Grounds flat courtyard
-    const guardDist = Math.hypot(x - -68, z - -26);
-    if (guardDist < 14) {
-      const blend = THREE.MathUtils.smoothstep(guardDist, 9, 14);
-      h = THREE.MathUtils.lerp(0.9, h, blend);
+    // Plunge pool basin directly in front of waterfalls
+    const wfPool = Math.hypot(x - -365, z - -118);
+    if (wfPool < 34) {
+      const pb = THREE.MathUtils.smoothstep(wfPool, 12, 34);
+      h = THREE.MathUtils.lerp(-3.5, h, pb);
     }
-    // Waterfall cliff backdrop around (-120, -40)
-    const wfDist = Math.hypot((x - -120) * 0.8, z - -44);
-    if (wfDist < 18) {
-      const wfBlend = THREE.MathUtils.smoothstep(wfDist, 6, 18);
-      h = THREE.MathUtils.lerp(13.5, h, wfBlend);
+    // Ancient Ruins amphitheater terrace
+    const rDist = Math.hypot(x - WORLD_LANDMARKS.ancientRuins.x, z - WORLD_LANDMARKS.ancientRuins.z);
+    if (rDist < 42) {
+      h = THREE.MathUtils.lerp(6.5, h, THREE.MathUtils.smoothstep(rDist, 22, 42));
     }
-    // Waterfall plunge pool basin (-118, -28)
-    const poolDist = Math.hypot(x - -118, z - -28);
-    if (poolDist < 11) {
-      const pBlend = THREE.MathUtils.smoothstep(poolDist, 5, 11);
-      h = THREE.MathUtils.lerp(-1.4, h, pBlend);
+    // Guardian Grounds courtyard
+    const gDist = Math.hypot(x - WORLD_LANDMARKS.guardianGrounds.x, z - WORLD_LANDMARKS.guardianGrounds.z);
+    if (gDist < 38) {
+      h = THREE.MathUtils.lerp(7.5, h, THREE.MathUtils.smoothstep(gDist, 20, 38));
     }
   }
 
-  // Center: Golden Kingdom raised royal citadel plateau
-  if (x >= -50 && x <= 24 && z >= -36 && z <= 32) {
-    const dx = Math.max(0, Math.abs(x - -14) - 24) / 10;
-    const dz = Math.max(0, Math.abs(z - -2) - 20) / 12;
+  // CENTER — Golden Kingdom grand raised citadel plateau
+  if (x > -145 && x < 75 && z > -115 && z < 110) {
+    const dx = Math.max(0, Math.abs(x - -35) - 66) / 42;
+    const dz = Math.max(0, Math.abs(z - 0) - 58) / 48;
     const edge = Math.min(1, Math.hypot(dx, dz));
-    const plateau = 1.65;
-    h = THREE.MathUtils.lerp(plateau, h, THREE.MathUtils.smoothstep(edge, 0, 1));
+    h = THREE.MathUtils.lerp(11.0, h, THREE.MathUtils.smoothstep(edge, 0, 1));
   }
 
-  // Border: Ashen Frontier slightly depressed scarred warzone trenches
-  if (x > 24 && x < 67) {
-    const flankMask = z > 24 && z < 36 ? 0.2 : 1.0;
-    h -= Math.abs(noise2D(x * 0.11, z * 0.11)) * 1.15 * flankMask;
-    // Keep Eastern Watchtower ridge high (-24)
-    const wtDist = Math.hypot(x - 48, z - -24);
-    if (wtDist < 11) {
-      h = THREE.MathUtils.lerp(3.2, h, THREE.MathUtils.smoothstep(wtDist, 6, 11));
+  // BORDER — Ashen Frontier scarred battlefield + Watchtower ridge
+  if (x >= 140 && x < 240) {
+    const ridge = Math.abs(fbm(x * 0.015, z * 0.015, 3)) * 6.5;
+    h = 4.0 + ridge * 0.5;
+    const wtDist = Math.hypot(x - WORLD_LANDMARKS.easternWatchtower.x, z - WORLD_LANDMARKS.easternWatchtower.z);
+    if (wtDist < 32) {
+      h = THREE.MathUtils.lerp(18.0, h, THREE.MathUtils.smoothstep(wtDist, 14, 32));
+    }
+    if (z > 112 && z < 140) {
+      h = THREE.MathUtils.lerp(4.5, h, 0.85);
     }
   }
 
-  // Physical Molten Lava Chasm separating Ashen Frontier from Demon Territory (X: 66..78)
-  if (x > 64 && x < 80 && z < 26) {
-    const center = 72;
-    const d = Math.abs(x - center);
-    if (d < 7.5) {
-      const chasmBlend = THREE.MathUtils.smoothstep(d, 2.5, 7.5);
-      h = THREE.MathUtils.lerp(-6.2, h, chasmBlend);
+  // Physical Molten Chasm separating Ashen Frontier from Demon Territory (X ≈ 248)
+  if (x > 232 && x < 268 && z < 110) {
+    const d = Math.abs(x - WORLD_LANDMARKS.chasmCenterX);
+    if (d < 16) {
+      h = THREE.MathUtils.lerp(-22.0, h, THREE.MathUtils.smoothstep(d, 5, 16));
     }
   }
 
-  // East: Demon Territory rugged volcanic shelf & fortress plateau
-  if (x >= 78) {
-    const fortDist = Math.hypot(x - 138, z);
-    if (fortDist < 24) {
-      h = THREE.MathUtils.lerp(3.6, h, THREE.MathUtils.smoothstep(fortDist, 14, 24));
+  // EAST — Demon Territory rugged volcanic shelf & fortress plateau
+  if (x >= 260) {
+    const fDist = Math.hypot(x - 395, z);
+    if (fDist < 95) {
+      h = THREE.MathUtils.lerp(WORLD_LANDMARKS.fortressFloorY, h, THREE.MathUtils.smoothstep(fDist, 62, 95));
     } else {
-      h += Math.abs(noise2D(x * 0.045, z * 0.045)) * 2.8;
+      h = 6.0 + Math.abs(fbm(x * 0.012, z * 0.012, 3)) * 22.0;
     }
-    // Far eastern volcanic horizon wall
-    if (x > 142) {
-      h += THREE.MathUtils.smoothstep(x, 142, 162) * 20;
+    // Far eastern volcanic cliffs
+    if (x > 460) {
+      h += THREE.MathUtils.smoothstep(x, 460, 500) * 85.0;
     }
   }
 
-  // Outer west cliff wall
-  if (x < -140) {
-    h += THREE.MathUtils.smoothstep(-x, 140, 160) * 18;
+  // NORTH — Frostfang Mountains (120–220 unit tall snow-capped jagged alpine wall!)
+  if (z < -210) {
+    const t = THREE.MathUtils.smoothstep(-z, 210, 440);
+    const jag = Math.abs(fbm(x * 0.0085, z * 0.0085, 4));
+    const crest = Math.abs(noise2D(x * 0.019, z * 0.019));
+    h += t * (120.0 + jag * 95.0 + crest * 32.0);
+  }
+
+  // SOUTH — Grand Sea coastline sloping smoothly underwater
+  if (z > 195) {
+    const seaSlope = THREE.MathUtils.smoothstep(z, 195, 290);
+    h = THREE.MathUtils.lerp(h, -18.0, seaSlope);
+  }
+
+  // Far western alpine cliffs
+  if (x < -435) {
+    h += THREE.MathUtils.smoothstep(-x, 435, 500) * 75.0;
   }
 
   return h;
 }
 
 /**
- * Classifies world position into exact biome region matching Figure 6
+ * Exact Figure 6 cardinal classification for 1000x1000 world
  */
 export function getRegionAt(x, z) {
-  if (z < -50) return { id: 'sacred_lands', label: 'Frostfang Mountains' };
-  if (z > 42) return { id: 'golden_kingdom', label: 'Grand Sea' };
-  if (x < -48) {
-    if (Math.hypot(x - -92, z - -6) < 22) return { id: 'sacred_lands', label: 'Sacred Lands · GOD Temple' };
-    if (Math.hypot(x - -118, z - -30) < 18) return { id: 'sacred_lands', label: 'Sacred Lands · Celestial Waterfalls' };
-    if (Math.hypot(x - -72, z - 24) < 18) return { id: 'sacred_lands', label: 'Sacred Lands · Ancient Ruins' };
-    if (Math.hypot(x - -68, z - -26) < 18) return { id: 'sacred_lands', label: 'Sacred Lands · Guardian Grounds' };
+  if (z < -250) return { id: 'sacred_lands', label: 'Frostfang Mountains' };
+  if (z > 240) return { id: 'golden_kingdom', label: 'Grand Sea' };
+  if (x < -180) {
+    if (Math.hypot(x - WORLD_LANDMARKS.godTemple.x, z - WORLD_LANDMARKS.godTemple.z) < 55) {
+      return { id: 'sacred_lands', label: 'Sacred Lands · GOD Temple' };
+    }
+    if (Math.hypot(x - WORLD_LANDMARKS.celestialWaterfalls.x, z - WORLD_LANDMARKS.celestialWaterfalls.z) < 55) {
+      return { id: 'sacred_lands', label: 'Sacred Lands · Celestial Waterfalls' };
+    }
+    if (Math.hypot(x - WORLD_LANDMARKS.ancientRuins.x, z - WORLD_LANDMARKS.ancientRuins.z) < 48) {
+      return { id: 'sacred_lands', label: 'Sacred Lands · Ancient Ruins' };
+    }
+    if (Math.hypot(x - WORLD_LANDMARKS.guardianGrounds.x, z - WORLD_LANDMARKS.guardianGrounds.z) < 44) {
+      return { id: 'sacred_lands', label: 'Sacred Lands · Guardian Grounds' };
+    }
     return { id: 'sacred_lands', label: 'Sacred Lands · Luminous Forest' };
   }
-  if (x < 24) return { id: 'golden_kingdom', label: 'Golden Kingdom · Royal Citadel' };
-  if (x < 72) {
-    if (z > 24) return { id: 'ashen_frontier', label: 'Ashen Frontier · Hidden Flank' };
-    if (Math.hypot(x - 48, z - -24) < 14) return { id: 'ashen_frontier', label: 'Ashen Frontier · Eastern Watchtower' };
-    if (Math.hypot(x - 62, z - 2) < 14) return { id: 'ashen_frontier', label: 'Ashen Frontier · Demon Outpost' };
+  if (x < 140) return { id: 'golden_kingdom', label: 'Golden Kingdom · Royal Citadel' };
+  if (x < 246) {
+    if (z > 108) return { id: 'ashen_frontier', label: 'Ashen Frontier · Hidden Canyon Flank' };
+    if (Math.hypot(x - WORLD_LANDMARKS.easternWatchtower.x, z - WORLD_LANDMARKS.easternWatchtower.z) < 40) {
+      return { id: 'ashen_frontier', label: 'Ashen Frontier · Eastern Watchtower' };
+    }
+    if (Math.hypot(x - WORLD_LANDMARKS.demonOutpost.x, z - WORLD_LANDMARKS.demonOutpost.z) < 24) {
+      return { id: 'ashen_frontier', label: 'Ashen Frontier · Demon Outpost' };
+    }
     return { id: 'ashen_frontier', label: 'Ashen Frontier · War Border' };
   }
-  if (x < 98) return { id: 'demon_territory', label: 'Demon Territory · Corrupted Wilds' };
-  if (x < 126) return { id: 'demon_territory', label: 'Demon Territory · Infernal Wastes' };
-  if (x >= 226) return { id: 'demon_territory', label: 'Demon Fortress · Throne Hall' };
-  if (x >= 198) return { id: 'demon_territory', label: z < 0 ? 'Demon Fortress · Ritual Chamber' : 'Demon Fortress · Royal Treasure Vault' };
-  if (x >= 164) return { id: 'demon_territory', label: z < -4 ? 'Demon Fortress · Soul Prison' : 'Demon Fortress · Bloodstone Courtyard' };
-  if (x >= 138) return { id: 'demon_territory', label: "Demon Fortress · Demon King's Gate" };
-  return { id: 'demon_territory', label: 'Demon Fortress · Gate Approach' };
+  if (x < 298) return { id: 'demon_territory', label: 'Demon Territory · Corrupted Wilds' };
+  if (x < 338) return { id: 'demon_territory', label: 'Demon Territory · Infernal Wastes' };
+  if (x >= 428) return { id: 'demon_territory', label: 'Demon Fortress · Throne Hall' };
+  if (x >= 400) return { id: 'demon_territory', label: z < 0 ? 'Demon Fortress · Ritual Chamber' : 'Demon Fortress · Royal Treasure Vault' };
+  if (x >= 366) return { id: 'demon_territory', label: z < -4 ? 'Demon Fortress · Soul Prison' : 'Demon Fortress · Bloodstone Courtyard' };
+  return { id: 'demon_territory', label: "Demon Fortress · Demon King's Gate" };
 }
 
 export class WorldTerrain {
   constructor(scene, materialLib) {
     this.scene = scene;
     this.mat = materialLib.materials;
-    this.colliders = [];
-
     this._buildContinentMesh();
     this._buildGrandSea();
     this._buildMoltenChasmRiver();
-    this._buildFrostfangPeaks();
   }
 
   _buildContinentMesh() {
-    // 320m x 210m high-fantasy continent with smooth blended vertex biome colors
-    const geo = new THREE.PlaneGeometry(320, 210, 128, 84);
+    // BGMI-Scale 1000 x 1000 continuous sculpted heightmap
+    const geo = new THREE.PlaneGeometry(1000, 1000, 180, 180);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const cTmp = new THREE.Color();
 
-    const cSacred = new THREE.Color(0x3a6149);
-    const cSacredMoss = new THREE.Color(0x28565d);
-    const cGolden = new THREE.Color(0x9a8f6f);
-    const cAshen = new THREE.Color(0x4b4340);
-    const cDemon = new THREE.Color(0x231618);
-    const cSnow = new THREE.Color(0xe6eef6);
-    const cSand = new THREE.Color(0xb8a378);
-    const cRock = new THREE.Color(0x52525b);
+    // Rich darkened grounded albedos (ZERO blinding white!)
+    const cEmeraldA = new THREE.Color(0x1e3a24);
+    const cEmeraldB = new THREE.Color(0x27472e);
+    const cDirtPath = new THREE.Color(0x4a3f32);
+    const cKingdomSlate = new THREE.Color(0x4b463f);
+    const cKingdomGrass = new THREE.Color(0x3a4a2e);
+    const cAshen = new THREE.Color(0x2e2b2a);
+    const cDemon = new THREE.Color(0x151318);
+    const cAlpineRock = new THREE.Color(0x474a54);
+    const cSnow = new THREE.Color(0xcfdbe6); // Slightly toned snow so ACESFilmic never clips!
+    const cShore = new THREE.Color(0x5d5240);
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -192,28 +243,40 @@ export class WorldTerrain {
       const h = getTerrainHeight(x, z);
       pos.setY(i, h);
 
-      // Biome vertex color blend
-      if (x < -46) {
-        const m = 0.5 + 0.5 * noise2D(x * 0.08, z * 0.08);
-        cTmp.copy(cSacred).lerp(cSacredMoss, m * 0.65);
-      } else if (x < 24) {
-        const blendW = THREE.MathUtils.smoothstep(x, -46, -34);
-        cTmp.copy(cSacred).lerp(cGolden, blendW);
-      } else if (x < 70) {
-        const blendB = THREE.MathUtils.smoothstep(x, 22, 34);
-        cTmp.copy(cGolden).lerp(cAshen, blendB);
+      if (x < -175) {
+        const m = 0.5 + 0.5 * fbm(x * 0.025, z * 0.025, 2);
+        cTmp.copy(cEmeraldA).lerp(cEmeraldB, m);
+      } else if (x < 140) {
+        const blendW = THREE.MathUtils.smoothstep(x, -180, -135);
+        const m = 0.5 + 0.5 * noise2D(x * 0.018, z * 0.018);
+        cTmp.copy(cEmeraldB).lerp(cKingdomGrass.clone().lerp(cKingdomSlate, 0.55 + m * 0.25), blendW);
+      } else if (x < 246) {
+        const blendB = THREE.MathUtils.smoothstep(x, 138, 162);
+        cTmp.copy(cKingdomSlate).lerp(cAshen, blendB);
       } else {
-        const blendD = THREE.MathUtils.smoothstep(x, 68, 84);
+        const blendD = THREE.MathUtils.smoothstep(x, 240, 272);
         cTmp.copy(cAshen).lerp(cDemon, blendD);
       }
 
-      // Coastal sand & snow-capped Frostfang alpine blend
-      if (z > 30 && h < 0.8) {
-        cTmp.lerp(cSand, THREE.MathUtils.smoothstep(z, 28, 40));
+      // Procedural dirt highway ribbon
+      const roadDist = Math.abs(z - Math.sin(x * 0.008) * 18);
+      if (x > -275 && x < 235 && roadDist < 12) {
+        cTmp.lerp(cDirtPath, 1 - THREE.MathUtils.smoothstep(roadDist, 4, 12));
       }
-      if (h > 9.5) {
-        const snowAmt = THREE.MathUtils.smoothstep(h, 9.5, 16.5);
-        cTmp.lerp(x > 72 ? cRock : cSnow, snowAmt);
+
+      // Coastal shore cliff sand
+      if (z > 185 && h < 4.5) {
+        cTmp.lerp(cShore, THREE.MathUtils.smoothstep(z, 180, 235));
+      }
+
+      // Frostfang alpine rocky cliff strata + snow-line shading (NEVER flat white!)
+      if (h > 42) {
+        const rockAmt = THREE.MathUtils.smoothstep(h, 42, 78);
+        cTmp.lerp(x > 250 ? cDemon : cAlpineRock, rockAmt);
+      }
+      if (h > 92 && x < 250) {
+        const snowAmt = THREE.MathUtils.smoothstep(h, 92, 138);
+        cTmp.lerp(cSnow, snowAmt);
       }
 
       colors[i * 3] = cTmp.r;
@@ -224,75 +287,46 @@ export class WorldTerrain {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    // Reuse procedural stone/moss bump & roughness maps for crisp micro-detail
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       bumpMap: this.mat.sacredGround.bumpMap,
-      bumpScale: 0.14,
+      bumpScale: 0.22,
       roughnessMap: this.mat.sacredGround.roughnessMap,
-      roughness: 0.9,
-      metalness: 0.06,
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.14,
     });
-    terrainMat.bumpMap.repeat.set(22, 16);
-    terrainMat.roughnessMap.repeat.set(22, 16);
+    terrainMat.bumpMap.repeat.set(48, 48);
+    terrainMat.roughnessMap.repeat.set(48, 48);
 
-    const terrain = new THREE.Mesh(geo, terrainMat);
-    terrain.receiveShadow = true;
-    terrain.name = 'GoldArena_Terrain';
-    this.scene.add(terrain);
-    this.terrainMesh = terrain;
+    const mesh = new THREE.Mesh(geo, terrainMat);
+    mesh.receiveShadow = true;
+    mesh.name = 'GoldArena_1000x1000_Terrain';
+    this.scene.add(mesh);
+    this.terrainMesh = mesh;
   }
 
   _buildGrandSea() {
-    // Expansive animated sapphire ocean bordering the South (Figure 6)
-    const seaGeo = new THREE.PlaneGeometry(360, 120, 32, 12);
+    // Deep sapphire ocean (#0F294A) with animated vertex wave ripples & sun specular
+    const seaGeo = new THREE.PlaneGeometry(1100, 340, 72, 24);
+    this.seaUniforms = { uTime: { value: 0 } };
+    this.mat.celestialPool.uniforms.uDeep.value.set(0x071a33);
+    this.mat.celestialPool.uniforms.uShallow.value.set(0x0f294a);
+    this.mat.celestialPool.uniforms.uGlint.value.set(0x7cb6e8);
+
     const sea = new THREE.Mesh(seaGeo, this.mat.celestialPool);
     sea.rotation.x = -Math.PI / 2;
-    sea.position.set(0, -1.85, 88);
+    sea.position.set(0, -4.5, 365);
     sea.name = 'GrandSea_Ocean';
     this.scene.add(sea);
   }
 
   _buildMoltenChasmRiver() {
-    // Glowing magma fissure floor separating Ashen Frontier from Demon Territory (X ≈ 72)
-    const riverGeo = new THREE.PlaneGeometry(16, 76, 8, 24);
+    const riverGeo = new THREE.PlaneGeometry(34, 340, 12, 36);
     const river = new THREE.Mesh(riverGeo, this.mat.magmaFlow);
     river.rotation.x = -Math.PI / 2;
-    river.position.set(72, -3.4, -10);
+    river.position.set(WORLD_LANDMARKS.chasmCenterX, -14.5, -55);
     river.name = 'DemonChasm_MagmaRiver';
     this.scene.add(river);
-  }
-
-  _buildFrostfangPeaks() {
-    // Dramatic sculpted snow-capped alpine spires along northern rim
-    const snowMat = new THREE.MeshStandardMaterial({
-      color: 0xeaf2fa,
-      bumpMap: this.mat.templeStone.bumpMap,
-      bumpScale: 0.12,
-      roughness: 0.72,
-      metalness: 0.08,
-    });
-    const peakGroup = new THREE.Group();
-    peakGroup.name = 'Frostfang_Mountains';
-    for (let i = -7; i <= 7; i++) {
-      const px = i * 20 + noise2D(i * 1.4, 3) * 6;
-      const pz = -74 - Math.abs(noise2D(i, 7)) * 18;
-      const rad = 14 + Math.abs(noise2D(i, 11)) * 10;
-      const ht = 28 + Math.abs(noise2D(i, 19)) * 22;
-      const pGeo = new THREE.ConeGeometry(rad, ht, 7, 4);
-      const pp = pGeo.attributes.position;
-      for (let v = 0; v < pp.count; v++) {
-        const vx = pp.getX(v);
-        const vz = pp.getZ(v);
-        const d = 1 + 0.18 * noise2D(vx * 0.15 + i, vz * 0.15);
-        pp.setX(v, vx * d);
-        pp.setZ(v, vz * d);
-      }
-      pGeo.computeVertexNormals();
-      const peak = new THREE.Mesh(pGeo, i > 4 ? this.mat.obsidianMagma : snowMat);
-      peak.position.set(px, ht * 0.42 + 2, pz);
-      peakGroup.add(peak);
-    }
-    this.scene.add(peakGroup);
   }
 }

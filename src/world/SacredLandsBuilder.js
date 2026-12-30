@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './WorldTerrain.js';
+import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 
 /**
- * SUMMONER — Module 01: WEST — Sacred Lands & GOD Temple (Figure 7)
- * 5 Established Sub-Zones:
- *  1. Luminous Forest (InstancedMesh bioluminescent sapphire flora + pollen)
- *  2. Ancient Ruins (weathered columns + interactive 3-plate Runic Puzzle)
- *  3. Celestial Waterfalls (animated UV-scrolling curtains + Secret Waterfall Cave)
- *  4. Guardian Grounds (telegraphed floor traps + starter gear chest)
- *  5. GOD Temple (grand stairs, unsealing runic gate, glowing altar pillar — 6-Step Ritual!)
+ * SUMMONER — Module 01: WEST — Sacred Lands & Acropolis GOD Temple (1000x1000 Scale)
+ *  - Grand multi-tiered Acropolis GOD Temple: wide stepped staircase, fluted columns
+ *    with Lathe capitals, arched colonnades, gilded ribbed domed roof, floating sapphire altar.
+ *  - Luminous Forest: multi-branching sculpted trunks + 3-tier irregular organic leaf
+ *    canopies (InstancedMesh) + glowing hanging sapphire vines (ZERO cones-on-sticks!).
+ *  - Ancient Ruins amphitheater + interactive 3-plate Runic Puzzle.
+ *  - Multi-tier Celestial Waterfalls + mist particles + Secret Waterfall Cave.
+ *  - Guardian Grounds trial courtyard + telegraphed crimson floor traps.
  */
 
 export class SacredLandsBuilder {
@@ -26,37 +27,45 @@ export class SacredLandsBuilder {
     this.traps = [];
     this.interactables = [];
 
-    this._buildGodTemple();
-    this._buildLuminousForest();
-    this._buildAncientRuinsPuzzle();
+    this._buildAcropolisGodTemple();
+    this._buildOrganicLuminousForest();
+    this._buildAncientRuinsAmphitheater();
     this._buildCelestialWaterfallsAndCave();
     this._buildGuardianGrounds();
-    this._buildWindingStonePath();
+    this._buildStoneRoadToKingdom();
   }
 
-  _addCollider(mesh) {
-    this.colliders.push(mesh);
-  }
-
-  _buildSculptedColumn(h = 6.0) {
+  _buildFlutedColumn(h = 12.0, r = 0.85) {
     const g = new THREE.Group();
     const basePts = [
-      new THREE.Vector2(0, 0), new THREE.Vector2(0.72, 0),
-      new THREE.Vector2(0.56, 0.35), new THREE.Vector2(0.42, 0.8),
+      new THREE.Vector2(0, 0), new THREE.Vector2(r * 1.65, 0),
+      new THREE.Vector2(r * 1.55, 0.45), new THREE.Vector2(r * 1.25, 0.9),
+      new THREE.Vector2(r * 1.05, 1.35),
     ];
-    const base = new THREE.Mesh(new THREE.LatheGeometry(basePts, 16), this.mat.burnishedGold);
-    base.castShadow = true;
-    g.add(base);
+    g.add(new THREE.Mesh(new THREE.LatheGeometry(basePts, 18), this.mat.burnishedGold));
 
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.42, h - 1.5, 16), this.mat.ivoryEnamel);
-    shaft.position.y = 0.78 + (h - 1.5) * 0.5;
+    const shaftGeo = new THREE.CylinderGeometry(r * 0.86, r, h - 2.6, 18);
+    const sp = shaftGeo.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const x = sp.getX(i), z = sp.getZ(i);
+      const fl = 1 - Math.abs(Math.sin(Math.atan2(z, x) * 6)) * 0.08;
+      sp.setX(i, x * fl);
+      sp.setZ(i, z * fl);
+    }
+    shaftGeo.computeVertexNormals();
+    const shaft = new THREE.Mesh(shaftGeo, this.mat.templeStone);
+    shaft.position.y = 1.3 + (h - 2.6) * 0.5;
     shaft.castShadow = true;
     shaft.receiveShadow = true;
     g.add(shaft);
-    this._addCollider(shaft);
+    this.colliders.push(shaft);
 
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.38, 0.65, 16), this.mat.burnishedGold);
-    cap.position.y = h - 0.35;
+    const capPts = [
+      new THREE.Vector2(r * 0.86, 0), new THREE.Vector2(r * 1.25, 0.7),
+      new THREE.Vector2(r * 1.6, 1.25), new THREE.Vector2(0, 1.25),
+    ];
+    const cap = new THREE.Mesh(new THREE.LatheGeometry(capPts, 18), this.mat.burnishedGold);
+    cap.position.y = h - 1.3;
     g.add(cap);
     return g;
   }
@@ -65,316 +74,327 @@ export class SacredLandsBuilder {
     const y = getTerrainHeight(x, z);
     const chest = new THREE.Group();
     chest.position.set(x, y, z);
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.62, 0.76), this.mat.darkBronze);
-    body.position.y = 0.31;
-    body.castShadow = true;
-    chest.add(body);
-
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.82), this.mat.burnishedGold);
-    trim.position.y = 0.56;
-    chest.add(trim);
-
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.78, 0.92), this.mat.darkBronze);
+    body.position.y = 0.39; body.castShadow = true; chest.add(body);
     const lid = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.38, 0.38, 1.15, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
+      new THREE.CylinderGeometry(0.46, 0.46, 1.4, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2),
       this.mat.burnishedGold
     );
-    lid.position.y = 0.62;
-    chest.add(lid);
-
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), this.mat.sapphireCore);
-    gem.position.set(0, 0.58, 0.42);
-    chest.add(gem);
-
+    lid.position.y = 0.78; chest.add(lid);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), this.mat.sapphireCore);
+    gem.position.set(0, 0.75, 0.52); chest.add(gem);
     chest.visible = !hidden;
     this.group.add(chest);
-
     const rec = { id, mesh: chest, lid, pos: new THREE.Vector3(x, y, z), goldReward, label, unlocked: !hidden, opened: false };
     this.chests.push(rec);
-    this.interactables.push({ id: `chest_${id}`, type: 'chest', label: `Open ${label}`, pos: rec.pos, radius: 3.2, ref: rec });
+    this.interactables.push({ id: `chest_${id}`, type: 'chest', label: `Open ${label}`, pos: rec.pos, radius: 4.5, ref: rec });
     return rec;
   }
 
-  _buildGodTemple() {
-    const tx = -92;
-    const tz = -6;
+  _buildAcropolisGodTemple() {
+    const { x: tx, z: tz } = WORLD_LANDMARKS.godTemple;
     const ty = getTerrainHeight(tx, tz);
     const temple = new THREE.Group();
     temple.position.set(tx, ty, tz);
-    temple.name = 'GOD_Temple';
+    temple.name = 'Acropolis_GOD_Temple';
 
-    // Sculpted Octagonal Ivory-Marble Sanctuary Terrace
-    const deck = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.6, 0.9, 8), this.mat.runicFloor);
-    deck.position.y = 0.05;
-    deck.receiveShadow = true;
-    temple.add(deck);
-    this._addCollider(deck);
-
-    // Grand East-facing Temple Stairs (players arrive from steps / terrace side)
-    for (let i = 0; i < 6; i++) {
-      const s = new THREE.Mesh(
-        new THREE.BoxGeometry(0.85, 0.28, 6.2 + i * 0.25),
-        i % 2 === 0 ? this.mat.ivoryEnamel : this.mat.templeStone
+    // Tiered Acropolis foundation stylobate (3 sculpted stepped tiers!)
+    for (let t = 0; t < 3; t++) {
+      const tier = new THREE.Mesh(
+        new THREE.CylinderGeometry(24 - t * 2.2, 25.2 - t * 2.2, 1.15, 16),
+        t === 2 ? this.mat.runicFloor : this.mat.templeStone
       );
-      s.position.set(10.8 + i * 0.72, 0.15 - i * 0.22, 0);
-      s.receiveShadow = true;
-      temple.add(s);
+      tier.position.y = t * 1.05 - 0.5;
+      tier.receiveShadow = true;
+      temple.add(tier);
     }
 
-    // Perimeter Fluted Columns
-    const colAngles = [0.65, 1.35, 2.0, 2.65, 3.63, 4.28, 4.93, 5.63];
-    for (const a of colAngles) {
-      const col = this._buildSculptedColumn(6.6);
-      col.position.set(Math.cos(a) * 9.8, 0.45, Math.sin(a) * 9.8);
+    // Grand East-facing wide stepped staircase
+    for (let i = 0; i < 10; i++) {
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.45, 11.5 + i * 0.45),
+        i % 2 === 0 ? this.mat.templeStone : this.mat.citadelMasonry
+      );
+      step.position.set(20.5 + i * 1.35, 1.9 - i * 0.36, 0);
+      step.receiveShadow = true;
+      temple.add(step);
+    }
+
+    // Peristyle fluted colonnade (12 sculpted columns!) + circular arched entablature
+    const colCount = 12;
+    const colR = 17.8;
+    for (let i = 0; i < colCount; i++) {
+      const a = (i / colCount) * Math.PI * 2;
+      // Leave grand east entry bay open for the stairs & runic gate
+      if (Math.cos(a) > 0.88 && Math.abs(Math.sin(a)) < 0.38) continue;
+      const col = this._buildFlutedColumn(13.5, 0.92);
+      col.position.set(Math.cos(a) * colR, 2.1, Math.sin(a) * colR);
       temple.add(col);
     }
 
-    // Gilded Vaulted Arch & Unsealing Ancient Runic Double Gate (Step 2!)
-    const gateArch = new THREE.Mesh(
-      new THREE.TorusGeometry(4.4, 0.48, 12, 32, Math.PI),
-      this.mat.ivoryEnamel
+    const ringBeam = new THREE.Mesh(
+      new THREE.TorusGeometry(colR, 1.15, 12, 48).rotateX(Math.PI / 2),
+      this.mat.templeStone
     );
-    gateArch.rotation.y = Math.PI / 2;
-    gateArch.position.set(6.4, 5.2, 0);
-    gateArch.castShadow = true;
-    temple.add(gateArch);
-    this._addCollider(gateArch);
+    ringBeam.position.y = 15.8;
+    temple.add(ringBeam);
+    const goldCornice = new THREE.Mesh(
+      new THREE.TorusGeometry(colR + 0.65, 0.35, 10, 48).rotateX(Math.PI / 2),
+      this.mat.burnishedGold
+    );
+    goldCornice.position.y = 16.95;
+    temple.add(goldCornice);
 
-    const doorGeo = new THREE.BoxGeometry(0.28, 5.2, 2.35);
+    // Gilded Ribbed Acropolis Dome Roof (open oculus letting sapphire beam shoot skyward!)
+    const domeGeo = new THREE.SphereGeometry(16.8, 32, 16, 0, Math.PI * 2, 0.22, Math.PI * 0.38);
+    const dome = new THREE.Mesh(domeGeo, this.mat.citadelMasonry);
+    dome.position.y = 12.2;
+    dome.castShadow = true;
+    temple.add(dome);
+    for (let r = 0; r < 8; r++) {
+      const rib = new THREE.Mesh(
+        new THREE.TorusGeometry(16.95, 0.28, 6, 20, Math.PI * 0.42),
+        this.mat.burnishedGold
+      );
+      rib.position.y = 12.2;
+      rib.rotation.y = (r / 8) * Math.PI * 2;
+      rib.rotation.z = Math.PI * 0.28;
+      temple.add(rib);
+    }
+    const oculusRim = new THREE.Mesh(
+      new THREE.TorusGeometry(4.2, 0.45, 10, 32).rotateX(Math.PI / 2),
+      this.mat.burnishedGold
+    );
+    oculusRim.position.y = 28.4;
+    temple.add(oculusRim);
+
+    // Unsealing Ancient Runic Double Gate (east bay)
+    const arch = new THREE.Mesh(
+      new THREE.TorusGeometry(5.6, 0.65, 12, 32, Math.PI).rotateY(Math.PI / 2),
+      this.mat.burnishedGold
+    );
+    arch.position.set(17.5, 7.6, 0);
+    temple.add(arch);
+
+    const doorGeo = new THREE.BoxGeometry(0.45, 7.4, 3.2);
     this.templeGateL = new THREE.Mesh(doorGeo, this.mat.burnishedGold);
-    this.templeGateL.position.set(6.4, 3.0, -1.2);
+    this.templeGateL.position.set(17.5, 5.8, -1.65);
     temple.add(this.templeGateL);
     this.templeGateR = new THREE.Mesh(doorGeo, this.mat.burnishedGold);
-    this.templeGateR.position.set(6.4, 3.0, 1.2);
+    this.templeGateR.position.set(17.5, 5.8, 1.65);
     temple.add(this.templeGateR);
 
-    // Central Sapphire Divine Altar (Step 3 Ignition!)
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.45, 1.65, 16), this.mat.ivoryEnamel);
-    ped.position.y = 1.25;
-    ped.castShadow = true;
+    // Central Floating Sapphire Crystal Divine Altar + glowing floor rune ring
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.2, 2.4, 16), this.mat.templeStone);
+    ped.position.y = 3.3;
     temple.add(ped);
-    this._addCollider(ped);
+    this.colliders.push(ped);
 
     this.altarCrystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.88, 0).scale(0.68, 1.5, 0.68),
+      new THREE.OctahedronGeometry(1.25, 0).scale(0.68, 1.6, 0.68),
       this.mat.sapphireCore
     );
-    this.altarCrystal.position.y = 3.55;
+    this.altarCrystal.position.y = 6.5;
     temple.add(this.altarCrystal);
 
-    this.altarRing = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.06, 10, 40), this.mat.goldTrim);
-    this.altarRing.position.y = 3.55;
+    this.altarRing = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.08, 10, 48), this.mat.goldTrim);
+    this.altarRing.position.y = 6.5;
     temple.add(this.altarRing);
 
-    // Volumetric Sapphire Light Pillar (ignites on Ritual Step 3!)
     this.altarPillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 1.8, 28, 16, 1, true),
+      new THREE.CylinderGeometry(1.4, 2.9, 95, 16, 1, true),
       new THREE.MeshBasicMaterial({
-        color: 0x60a5fa,
-        transparent: true,
-        opacity: 0.0,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
+        color: 0x3b82f6, transparent: true, opacity: 0.0,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
       })
     );
-    this.altarPillar.position.y = 14;
+    this.altarPillar.position.y = 48;
     temple.add(this.altarPillar);
+
+    // Warm sanctuary torch pointlights inside colonnade
+    for (const [lx, lz] of [[12, -8], [12, 8], [-12, -8], [-12, 8]]) {
+      const torch = new THREE.PointLight(0xd99b42, 6, 26, 2);
+      torch.position.set(lx, 5.2, lz);
+      temple.add(torch);
+    }
 
     this.group.add(temple);
 
-    // Temple Starter Supplies Chest (Step 6 reward)
-    this._buildLootChest('temple_supplies', -84, 3.5, 95, 'Temple Starter Supplies', false);
+    // Starter supplies chest on temple steps
+    this._buildLootChest('temple_supplies', tx + 16, tz + 9, 95, 'Temple Starter Supplies', false);
 
-    // Interactive Altar Trigger for 6-Step Ritual
     this.interactables.push({
       id: 'god_temple_altar',
       type: 'ritual',
-      label: 'Advance GOD Temple Ritual',
-      pos: new THREE.Vector3(tx, ty, tz),
-      radius: 13.5,
+      label: 'Activate Divine Altar',
+      pos: new THREE.Vector3(tx + 12, ty + 2, tz),
+      radius: 26,
     });
   }
 
-  _buildLuminousForest() {
-    // Instanced sculpted bioluminescent sapphire trees across Sacred Lands (ZERO sphere trees!)
+  _buildOrganicLuminousForest() {
+    // Multi-branching sculpted trunks + 3-tier irregular organic leaf canopies + hanging sapphire vines!
     const spots = [];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 120; i++) {
       const ang = i * 2.39996;
-      const rad = 16 + (i % 7) * 5.8;
-      const x = -108 + Math.cos(ang) * rad;
-      const z = 8 + Math.sin(ang) * rad * 0.78;
-      if (x > -52 || x < -144 || z < -46 || z > 36) continue;
-      if (Math.hypot(x - -92, z - -6) < 15.5) continue;
-      if (Math.hypot(x - -72, z - 24) < 11) continue;
-      if (Math.hypot(x - -68, z - -26) < 11) continue;
-      spots.push([x, getTerrainHeight(x, z), z, 0.85 + (i % 4) * 0.22]);
+      const rad = 45 + (i % 13) * 16.5;
+      const x = -320 + Math.cos(ang) * rad;
+      const z = 12 + Math.sin(ang) * rad * 0.85;
+      if (x > -170 || x < -445 || z < -200 || z > 185) continue;
+      if (Math.hypot(x - WORLD_LANDMARKS.godTemple.x, z - WORLD_LANDMARKS.godTemple.z) < 42) continue;
+      if (Math.hypot(x - WORLD_LANDMARKS.ancientRuins.x, z - WORLD_LANDMARKS.ancientRuins.z) < 34) continue;
+      if (Math.hypot(x - WORLD_LANDMARKS.guardianGrounds.x, z - WORLD_LANDMARKS.guardianGrounds.z) < 32) continue;
+      if (Math.hypot(x - WORLD_LANDMARKS.celestialWaterfalls.x, z - WORLD_LANDMARKS.celestialWaterfalls.z) < 38) continue;
+      spots.push([x, getTerrainHeight(x, z), z, 0.85 + (i % 5) * 0.25]);
     }
 
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.42, 6.2, 7);
-    trunkGeo.translate(0, 3.1, 0);
-    const frondGeo = new THREE.ConeGeometry(2.1, 3.6, 7);
-    frondGeo.translate(0, 6.2, 0);
+    // Organic tapered trunk & curved limb
+    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.72, 10.5, 8);
+    trunkGeo.translate(0, 5.2, 0);
+    // Multi-cluster irregular leaf crown (distorted icosahedron — ZERO cones-on-sticks!)
+    const clusterGeo = new THREE.IcosahedronGeometry(3.4, 1);
+    const cp = clusterGeo.attributes.position;
+    for (let v = 0; v < cp.count; v++) {
+      const vx = cp.getX(v), vy = cp.getY(v), vz = cp.getZ(v);
+      const n = 1 + 0.24 * Math.sin(vx * 1.4 + vz * 1.1) * Math.cos(vy * 1.3);
+      cp.setXYZ(v, vx * n * 1.25, vy * n * 0.72, vz * n * 1.15);
+    }
+    clusterGeo.computeVertexNormals();
+
+    const vineGeo = new THREE.CylinderGeometry(0.05, 0.03, 3.6, 4);
+    vineGeo.translate(0, -1.8, 0);
 
     const trunks = new THREE.InstancedMesh(trunkGeo, this.mat.luminousBark, spots.length);
-    const frondsA = new THREE.InstancedMesh(frondGeo, this.mat.biolumLeaf, spots.length);
-    const frondsB = new THREE.InstancedMesh(frondGeo, this.mat.biolumLeaf, spots.length);
+    const branchInst = new THREE.InstancedMesh(trunkGeo, this.mat.luminousBark, spots.length);
+    const tier1 = new THREE.InstancedMesh(clusterGeo, this.mat.biolumLeaf, spots.length);
+    const tier2 = new THREE.InstancedMesh(clusterGeo, this.mat.biolumLeaf, spots.length);
+    const tier3 = new THREE.InstancedMesh(clusterGeo, this.mat.biolumLeaf, spots.length);
+    const vines = new THREE.InstancedMesh(vineGeo, this.mat.sapphireGlowSoft, spots.length);
     trunks.castShadow = true;
-    frondsA.castShadow = true;
+    tier1.castShadow = true;
 
-    const dummy = new THREE.Object3D();
+    const d = new THREE.Object3D();
     spots.forEach(([x, y, z, s], i) => {
-      dummy.position.set(x, y - 0.2, z);
-      dummy.rotation.set((i % 3 - 1) * 0.06, i * 1.1, (i % 2 === 0 ? 1 : -1) * 0.05);
-      dummy.scale.setScalar(s);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-      frondsA.setMatrixAt(i, dummy.matrix);
+      d.position.set(x, y - 0.5, z);
+      d.rotation.set((i % 3 - 1) * 0.05, i * 1.7, (i % 2 === 0 ? 1 : -1) * 0.06);
+      d.scale.setScalar(s);
+      d.updateMatrix();
+      trunks.setMatrixAt(i, d.matrix);
 
-      dummy.position.y += 1.9 * s;
-      dummy.scale.setScalar(s * 0.72);
-      dummy.updateMatrix();
-      frondsB.setMatrixAt(i, dummy.matrix);
-    });
-    trunks.instanceMatrix.needsUpdate = true;
-    frondsA.instanceMatrix.needsUpdate = true;
-    frondsB.instanceMatrix.needsUpdate = true;
-    this.group.add(trunks, frondsA, frondsB);
+      // Forking side branch
+      d.position.set(x, y + 4.8 * s, z);
+      d.rotation.set(0.35, i * 2.1, 0.42);
+      d.scale.set(s * 0.42, s * 0.46, s * 0.42);
+      d.updateMatrix();
+      branchInst.setMatrixAt(i, d.matrix);
 
-    // Floating golden-sapphire pollen particles
-    const count = 90;
-    const pArr = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      pArr[i * 3] = -132 + Math.random() * 76;
-      pArr[i * 3 + 1] = 1.5 + Math.random() * 8.5;
-      pArr[i * 3 + 2] = -36 + Math.random() * 68;
-    }
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
-    this.pollenMat = new THREE.PointsMaterial({
-      color: 0x93c5fd,
-      size: 0.28,
-      transparent: true,
-      opacity: 0.78,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+      // 3-tier irregular layered foliage canopy
+      d.position.set(x, y + 9.2 * s, z);
+      d.rotation.set(0, i * 0.9, 0);
+      d.scale.set(s * 1.35, s * 0.95, s * 1.2);
+      d.updateMatrix();
+      tier1.setMatrixAt(i, d.matrix);
+
+      d.position.set(x + Math.cos(i) * 2.1 * s, y + 11.4 * s, z + Math.sin(i) * 2.1 * s);
+      d.scale.set(s * 0.98, s * 0.85, s * 0.95);
+      d.updateMatrix();
+      tier2.setMatrixAt(i, d.matrix);
+
+      d.position.set(x - Math.cos(i) * 1.8 * s, y + 13.0 * s, z - Math.sin(i) * 1.8 * s);
+      d.scale.set(s * 0.72, s * 0.78, s * 0.75);
+      d.updateMatrix();
+      tier3.setMatrixAt(i, d.matrix);
+
+      // Hanging bioluminescent sapphire vine accent
+      d.position.set(x + Math.sin(i) * 2.4 * s, y + 8.6 * s, z + Math.cos(i) * 2.2 * s);
+      d.rotation.set(0, 0, 0);
+      d.scale.setScalar(s);
+      d.updateMatrix();
+      vines.setMatrixAt(i, d.matrix);
     });
-    this.group.add(new THREE.Points(pGeo, this.pollenMat));
+    [trunks, branchInst, tier1, tier2, tier3, vines].forEach((m) => (m.instanceMatrix.needsUpdate = true));
+    this.group.add(trunks, branchInst, tier1, tier2, tier3, vines);
+    this.canopyRef = tier2;
   }
 
-  _buildAncientRuinsPuzzle() {
-    const rx = -72;
-    const rz = 24;
+  _buildAncientRuinsAmphitheater() {
+    const { x: rx, z: rz } = WORLD_LANDMARKS.ancientRuins;
     const ry = getTerrainHeight(rx, rz);
     const ruins = new THREE.Group();
     ruins.position.set(rx, ry, rz);
 
-    // Weathered ivory-gold broken columns & arch framing puzzle courtyard
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const col = this._buildSculptedColumn(i % 2 === 0 ? 5.2 : 3.2);
-      col.position.set(Math.cos(a) * 8.2, 0, Math.sin(a) * 8.2);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const col = this._buildFlutedColumn(i % 2 === 0 ? 10.5 : 6.4, 0.78);
+      col.position.set(Math.cos(a) * 18, 0, Math.sin(a) * 18);
       ruins.add(col);
     }
 
     // 3 Interactive Runic Pressure Plates
-    const plateOffsets = [[-4, -2], [4, -2], [0, 4.5]];
-    plateOffsets.forEach(([ox, oz], idx) => {
-      const px = rx + ox;
-      const pz = rz + oz;
+    [[-8, -4], [8, -4], [0, 9]].forEach(([ox, oz], idx) => {
       const pMat = this.mat.sapphireGlowSoft.clone();
       pMat.emissiveIntensity = 0.25;
-      const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.5, 0.22, 6), pMat);
-      plate.position.set(ox, 0.12, oz);
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.35, 6), pMat);
+      plate.position.set(ox, 0.18, oz);
       ruins.add(plate);
-      this.plates.push({ idx, mesh: plate, mat: pMat, pos: new THREE.Vector3(px, ry, pz), active: false });
+      this.plates.push({ idx, mesh: plate, mat: pMat, pos: new THREE.Vector3(rx + ox, ry, rz + oz), active: false });
     });
-
     this.group.add(ruins);
     this.ruinsChest = this._buildLootChest('ruins_relic', rx, rz, 200, 'Ancient Relic Chest', true);
   }
 
   _buildCelestialWaterfallsAndCave() {
-    const wx = -120;
-    const wz = -34;
-    const wfGroup = new THREE.Group();
-    wfGroup.position.set(wx, 0, wz);
-
-    // Twin cascading UV-scrolling waterfall curtains
-    for (const ox of [-3.6, 3.6]) {
-      const wf = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 14.5, 10, 18), this.mat.celestialWaterfall);
-      wf.position.set(ox, 6.2, -3.5);
-      wfGroup.add(wf);
+    const { x: wx, z: wz } = WORLD_LANDMARKS.celestialWaterfalls;
+    const g = new THREE.Group();
+    g.position.set(wx, 0, wz);
+    for (const ox of [-10, 0, 10]) {
+      const wf = new THREE.Mesh(new THREE.PlaneGeometry(11, 52, 10, 22), this.mat.celestialWaterfall);
+      wf.position.set(ox, 28, -22 + Math.abs(ox) * 0.25);
+      g.add(wf);
     }
-
-    // Plunge pool shader surface
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(10.5, 32).rotateX(-Math.PI / 2), this.mat.celestialPool);
-    pool.position.set(0, -1.15, 4.5);
-    wfGroup.add(pool);
-
-    // Secret Waterfall Cave arch concealed directly behind the cascades!
-    const caveArch = new THREE.Mesh(
-      new THREE.TorusGeometry(3.1, 1.05, 10, 20, Math.PI),
-      this.mat.templeStone
-    );
-    caveArch.position.set(0, 1.8, -5.6);
-    wfGroup.add(caveArch);
-
-    this.group.add(wfGroup);
-    this._buildLootChest('waterfall_cave', wx, wz - 5.2, 160, 'Waterfall Cave Relic', false);
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(32, 36).rotateX(-Math.PI / 2), this.mat.celestialPool);
+    pool.position.set(0, 1.5, 16);
+    g.add(pool);
+    const caveArch = new THREE.Mesh(new THREE.TorusGeometry(6.2, 2.0, 10, 24, Math.PI), this.mat.templeStone);
+    caveArch.position.set(0, 4.5, -24);
+    g.add(caveArch);
+    this.group.add(g);
+    this._buildLootChest('waterfall_cave', wx, wz - 22, 160, 'Waterfall Cave Relic', false);
   }
 
   _buildGuardianGrounds() {
-    const gx = -68;
-    const gz = -26;
+    const { x: gx, z: gz } = WORLD_LANDMARKS.guardianGrounds;
     const gy = getTerrainHeight(gx, gz);
     const gg = new THREE.Group();
     gg.position.set(gx, gy, gz);
-
-    const floor = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.2, 0.35, 8), this.mat.templeStone);
-    floor.position.y = 0.08;
-    floor.receiveShadow = true;
-    gg.add(floor);
-
-    // 4 Telegraphed Floor Dart/Rune Traps (pulse crimson before firing!)
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(18, 19.5, 0.8, 12), this.mat.templeStone);
+    deck.receiveShadow = true; gg.add(deck);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
-      const tMat = new THREE.MeshStandardMaterial({
-        color: 0x3b1f1f,
-        emissive: 0xdc2626,
-        emissiveIntensity: 0.2,
-      });
-      const trap = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.16, 6), tMat);
-      trap.position.set(Math.cos(a) * 4.4, 0.26, Math.sin(a) * 4.4);
+      const tMat = new THREE.MeshStandardMaterial({ color: 0x3b1f1f, emissive: 0xdc2626, emissiveIntensity: 0.2 });
+      const trap = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.4, 16).rotateX(-Math.PI / 2), tMat);
+      trap.position.set(Math.cos(a) * 9, 0.48, Math.sin(a) * 9);
       gg.add(trap);
-      this.traps.push({
-        mesh: trap,
-        mat: tMat,
-        pos: new THREE.Vector3(gx + Math.cos(a) * 4.4, gy, gz + Math.sin(a) * 4.4),
-        phaseOffset: i * 1.4,
-        armed: false,
-      });
+      this.traps.push({ mesh: trap, mat: tMat, pos: new THREE.Vector3(gx + Math.cos(a) * 9, gy, gz + Math.sin(a) * 9), phaseOffset: i * 1.4, armed: false });
     }
-
     this.group.add(gg);
     this._buildLootChest('guardian_cache', gx, gz, 120, 'Guardian Trial Cache', false);
   }
 
-  _buildWindingStonePath() {
-    // Stepped gilded flagstones guiding players cleanly from GOD Temple East to Golden Kingdom
-    const stoneGeo = new THREE.CylinderGeometry(1.85, 2.05, 0.16, 7);
-    const count = 18;
-    const inst = new THREE.InstancedMesh(stoneGeo, this.mat.templeStone, count);
-    const dummy = new THREE.Object3D();
+  _buildStoneRoadToKingdom() {
+    const geo = new THREE.CylinderGeometry(4.2, 4.6, 0.28, 8);
+    const count = 28;
+    const inst = new THREE.InstancedMesh(geo, this.mat.templeStone, count);
+    const d = new THREE.Object3D();
     for (let i = 0; i < count; i++) {
       const t = i / (count - 1);
-      const x = THREE.MathUtils.lerp(-80, -34, t);
-      const z = Math.sin(t * Math.PI * 1.5) * 4.2;
-      dummy.position.set(x, getTerrainHeight(x, z) + 0.04, z);
-      dummy.rotation.y = i * 0.5;
-      dummy.scale.set(1.15, 1, 1.35);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
+      const x = THREE.MathUtils.lerp(-258, -95, t);
+      const z = Math.sin(x * 0.008) * 18;
+      d.position.set(x, getTerrainHeight(x, z) + 0.08, z);
+      d.rotation.y = i * 0.4;
+      d.scale.set(1.3, 1, 1.4);
+      d.updateMatrix();
+      inst.setMatrixAt(i, d.matrix);
     }
     inst.instanceMatrix.needsUpdate = true;
     inst.receiveShadow = true;
@@ -382,46 +402,33 @@ export class SacredLandsBuilder {
   }
 
   update(dt, elapsedSec, worldState) {
-    // Animate temple altar crystal & spinning ring
     if (this.altarCrystal) {
-      this.altarCrystal.rotation.y += dt * (worldState.altarIgnited ? 1.8 : 0.65);
-      this.altarCrystal.position.y = 3.55 + Math.sin(elapsedSec * 2) * 0.22;
+      this.altarCrystal.rotation.y += dt * (worldState.altarIgnited ? 2.1 : 0.7);
+      this.altarCrystal.position.y = 6.5 + Math.sin(elapsedSec * 2) * 0.3;
     }
-    if (this.altarRing) {
-      this.altarRing.rotation.y -= dt * (worldState.altarIgnited ? 1.4 : 0.5);
-    }
-    // Step 2: Slide ancient runic double gate open!
-    const targetOpen = worldState.templeGateOpen ? 3.2 : 1.2;
+    if (this.altarRing) this.altarRing.rotation.y -= dt * (worldState.altarIgnited ? 1.5 : 0.5);
+    const openZ = worldState.templeGateOpen ? 5.8 : 1.65;
     if (this.templeGateL && this.templeGateR) {
-      this.templeGateL.position.z += (-targetOpen - this.templeGateL.position.z) * Math.min(1, dt * 3.5);
-      this.templeGateR.position.z += (targetOpen - this.templeGateR.position.z) * Math.min(1, dt * 3.5);
+      this.templeGateL.position.z += (-openZ - this.templeGateL.position.z) * Math.min(1, dt * 2.4);
+      this.templeGateR.position.z += (openZ - this.templeGateR.position.z) * Math.min(1, dt * 2.4);
     }
-    // Step 3: Ignite volumetric sapphire altar light pillar!
     if (this.altarPillar) {
-      const wantOp = worldState.altarIgnited ? 0.42 + Math.sin(elapsedSec * 3.2) * 0.08 : 0.0;
-      this.altarPillar.material.opacity += (wantOp - this.altarPillar.material.opacity) * Math.min(1, dt * 3);
+      const want = worldState.altarIgnited ? 0.36 + Math.sin(elapsedSec * 3.0) * 0.07 : 0;
+      this.altarPillar.material.opacity += (want - this.altarPillar.material.opacity) * Math.min(1, dt * 2.6);
     }
-
-    // Unlock hidden Ancient Ruins relic chest once all 3 plates pressed
     if (worldState.ruinsPuzzleSolved && this.ruinsChest && !this.ruinsChest.unlocked) {
       this.ruinsChest.unlocked = true;
       this.ruinsChest.mesh.visible = true;
     }
-
-    // Animate telegraphed Guardian Grounds traps
     for (const tr of this.traps) {
-      const wave = Math.sin(elapsedSec * 2.1 + tr.phaseOffset);
-      tr.armed = wave > 0.72;
-      tr.mat.emissiveIntensity = tr.armed ? 2.4 : Math.max(0.15, (wave + 0.5) * 0.65);
+      const w = Math.sin(elapsedSec * 2.1 + tr.phaseOffset);
+      tr.armed = w > 0.72;
+      tr.mat.emissiveIntensity = tr.armed ? 2.0 : Math.max(0.15, (w + 0.5) * 0.45);
     }
-
-    // Open chest lid visuals
     for (const c of this.chests) {
       if (worldState.openedChests.has(c.id) && !c.opened) {
         c.opened = true;
-        c.lid.rotation.x = -1.25;
-        c.lid.position.z = -0.32;
-        c.lid.position.y = 0.85;
+        c.lid.rotation.x = -1.2;
       }
     }
   }

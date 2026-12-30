@@ -7,34 +7,34 @@
  */
 
 export const BALANCE_CONFIG = {
-  // === Rendering & Performance Targets (M01-ART-001) ===
+  // === Rendering & Performance Targets (M01-ART-001 Overexposure Fix) ===
   rendering: {
     maxPixelRatio: 2.0,
-    toneMappingExposure: 1.15,
+    toneMappingExposure: 0.85,
     shadowMapSize: 2048,
-    bloomThreshold: 0.85,
-    bloomStrength: 0.45,
-    bloomRadius: 0.40,
+    bloomThreshold: 0.96,
+    bloomStrength: 0.22,
+    bloomRadius: 0.35,
     targetFps: 60,
   },
 
-  // === Raycast Third-Person Camera ===
+  // === Raycast Third-Person Action RPG / BGMI Camera ===
   camera: {
-    fov: 52,
-    near: 0.25,
-    far: 420,
-    defaultDistance: 7.4,
-    minDistance: 2.2,
-    maxDistance: 13.5,
-    shoulderOffsetX: 0.45,
-    heightOffset: 2.05,
-    minPitch: -0.32,
-    maxPitch: 0.92,
-    defaultPitch: 0.22,
+    fov: 56,
+    near: 0.4,
+    far: 1500,
+    defaultDistance: 8.2,
+    minDistance: 4.0,
+    maxDistance: 13.0,
+    shoulderOffsetX: 0.65,
+    heightOffset: 3.45,
+    minPitch: 0.12,   // ~7 deg
+    maxPitch: 0.56,   // ~32 deg — never flips top-down!
+    defaultPitch: 0.36, // ~20.6 deg horizon-framing over-the-shoulder
     defaultYaw: 0.48,
-    springStiffness: 12.0,
-    collisionMargin: 0.45,
-    rotationSensitivity: 0.0052,
+    springStiffness: 11.0,
+    collisionMargin: 0.55,
+    rotationSensitivity: 0.0046,
   },
 
   // === GOD Character Base Stats (TBD) ===

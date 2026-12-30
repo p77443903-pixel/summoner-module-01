@@ -626,119 +626,130 @@ export class PBRMaterialLibrary {
     const ivoryMaps = buildIvoryEnamelMaps([2, 2]);
     this.materials.ivoryEnamel = new THREE.MeshPhysicalMaterial({
       ...ivoryMaps,
-      color: 0xf8f6f0,
-      roughness: 0.35,
-      metalness: 0.15,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.22,
-      bumpScale: 0.03,
+      color: 0xd8d1c2, // Rich shaded ivory that catches rim highlights without clipping white
+      roughness: 0.42,
+      metalness: 0.14,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.3,
+      bumpScale: 0.035,
+      envMapIntensity: 0.55,
     });
 
     const goldMaps = buildBurnishedGoldMaps([2, 2]);
     this.materials.burnishedGold = new THREE.MeshStandardMaterial({
       ...goldMaps,
-      color: 0xe6be6a,
-      metalness: 0.88,
-      roughness: 0.25,
-      bumpScale: 0.045,
-      envMapIntensity: 1.35,
+      color: 0xb88830,
+      metalness: 0.85,
+      roughness: 0.3,
+      bumpScale: 0.05,
+      envMapIntensity: 0.85,
     });
 
     const goldTrimMaps = buildBurnishedGoldMaps([4, 1]);
     this.materials.goldTrim = new THREE.MeshStandardMaterial({
       ...goldTrimMaps,
-      color: 0xe8c470,
-      metalness: 0.9,
-      roughness: 0.22,
-      bumpScale: 0.04,
-      envMapIntensity: 1.45,
+      color: 0xc29238,
+      metalness: 0.86,
+      roughness: 0.28,
+      bumpScale: 0.045,
+      envMapIntensity: 0.9,
     });
 
     const sapphireMaps = buildSapphireRuneMaps();
     this.materials.sapphireCore = new THREE.MeshPhysicalMaterial({
       ...sapphireMaps,
-      color: 0x3b82f6,
+      color: 0x2563eb,
       emissive: 0x3b82f6,
-      emissiveIntensity: 2.2,
-      roughness: 0.12,
-      metalness: 0.28,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      emissiveIntensity: 1.85,
+      roughness: 0.16,
+      metalness: 0.22,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.12,
       transparent: true,
-      opacity: 0.9,
-      toneMapped: false, // Selective bloom pops crisply above 0.85 threshold
+      opacity: 0.92,
+      toneMapped: false, // Pure emissive pops crisply above 0.96 threshold!
     });
 
     this.materials.sapphireGlowSoft = new THREE.MeshStandardMaterial({
-      color: 0x60a5fa,
-      emissive: 0x3b82f6,
-      emissiveIntensity: 1.55,
-      roughness: 0.2,
-      metalness: 0.1,
+      color: 0x3b82f6,
+      emissive: 0x2563eb,
+      emissiveIntensity: 1.25,
+      roughness: 0.28,
+      metalness: 0.12,
       toneMapped: false,
     });
 
     const templeStoneMaps = buildTempleStoneMaps([2, 3], false);
     this.materials.templeStone = new THREE.MeshStandardMaterial({
       ...templeStoneMaps,
-      roughness: 0.85,
-      metalness: 0.05,
-      bumpScale: 0.08,
+      color: 0x7a7365, // Weathered warm limestone (#7A7365)
+      roughness: 0.88,
+      metalness: 0.04,
+      bumpScale: 0.11,
+      envMapIntensity: 0.25,
     });
 
     const citadelStoneMaps = buildTempleStoneMaps([4, 2], true);
     this.materials.citadelMasonry = new THREE.MeshStandardMaterial({
       ...citadelStoneMaps,
-      roughness: 0.72,
-      metalness: 0.14,
-      bumpScale: 0.075,
+      color: 0x4b463f, // Rich dark slate & warm sandstone (#4B463F)
+      roughness: 0.78,
+      metalness: 0.12,
+      bumpScale: 0.1,
+      envMapIntensity: 0.3,
     });
 
     const floorMaps = buildRunicFloorMaps();
-    this.materials.runicFloor = new THREE.MeshPhysicalMaterial({
+    this.materials.runicFloor = new THREE.MeshStandardMaterial({
       ...floorMaps,
-      roughness: 0.42,
-      metalness: 0.18,
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.35,
+      color: 0x615a4e, // Darkened temple slab so sapphire runes contrast richly!
+      roughness: 0.62,
+      metalness: 0.14,
       emissive: 0x3b82f6,
-      emissiveIntensity: 1.45,
-      bumpScale: 0.05,
+      emissiveIntensity: 0.72,
+      bumpScale: 0.08,
+      envMapIntensity: 0.25,
     });
 
     const obsidianMaps = buildObsidianMagmaMaps([2, 2]);
     this.materials.obsidianMagma = new THREE.MeshStandardMaterial({
       ...obsidianMaps,
-      roughness: 0.48,
-      metalness: 0.62,
+      color: 0x1e1b22, // Charcoal obsidian (#151318 tint)
+      roughness: 0.56,
+      metalness: 0.52,
       emissive: 0xdc2626,
-      emissiveIntensity: 1.75,
-      bumpScale: 0.09,
+      emissiveIntensity: 1.4,
+      bumpScale: 0.12,
+      envMapIntensity: 0.35,
     });
 
     const groundMaps = buildSacredGroundMaps([10, 10]);
     this.materials.sacredGround = new THREE.MeshStandardMaterial({
       ...groundMaps,
-      roughness: 0.92,
-      metalness: 0.04,
-      bumpScale: 0.12,
+      color: 0x1e3a24, // Deep emerald moss (#1E3A24)
+      roughness: 0.94,
+      metalness: 0.02,
+      bumpScale: 0.16,
+      envMapIntensity: 0.15,
     });
 
     const fabricMaps = buildRoyalFabricMaps([2, 2]);
     this.materials.royalFabric = new THREE.MeshStandardMaterial({
       ...fabricMaps,
-      roughness: 0.78,
-      metalness: 0.08,
+      color: 0xd9d2c3,
+      roughness: 0.84,
+      metalness: 0.05,
       side: THREE.DoubleSide,
-      bumpScale: 0.025,
+      bumpScale: 0.03,
+      envMapIntensity: 0.2,
     });
 
     this.materials.biolumLeaf = new THREE.MeshStandardMaterial({
-      color: 0x1d4d63,
-      emissive: 0x2563eb,
-      emissiveIntensity: 0.55,
-      roughness: 0.48,
-      metalness: 0.12,
+      color: 0x1c4532,
+      emissive: 0x1d4ed8,
+      emissiveIntensity: 0.28,
+      roughness: 0.64,
+      metalness: 0.06,
       side: THREE.DoubleSide,
     });
 

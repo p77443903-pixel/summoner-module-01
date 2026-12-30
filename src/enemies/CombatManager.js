@@ -34,6 +34,7 @@ export class CombatManager {
     this.bosses = [];
     this.telegraphs = [];
     this.projectiles = [];
+    this.lavaZones = [];
     this.bossesDefeatedCount = 0;
     this.finalLordDefeated = false;
     this.victoryTriggered = false;
@@ -44,11 +45,60 @@ export class CombatManager {
     this._dmgPos = new THREE.Vector3();
     this._losOrigin = new THREE.Vector3();
     this._losDir = new THREE.Vector3();
+    this._avoidVec = new THREE.Vector3();
 
     this._initTelegraphPool();
     this._initProjectilePool();
     this._spawnAll16BestiaryUnits();
     this._spawnAll4Bosses();
+  }
+
+  setLavaZones(zones = []) {
+    this.lavaZones = Array.isArray(zones) ? zones : [];
+  }
+
+  _computeLavaAvoidance(x, y, z, out) {
+    out.set(0, 0, 0);
+    for (let i = 0; i < this.lavaZones.length; i++) {
+      const lz = this.lavaZones[i];
+      if (Math.abs(y - lz.y) > 4.0) continue;
+      const dx = x - lz.x;
+      const dz = z - lz.z;
+      const cos = Math.cos(-(lz.rotY || 0));
+      const sin = Math.sin(-(lz.rotY || 0));
+      const lx = dx * cos - dz * sin;
+      const lzLocal = dx * sin + dz * cos;
+      const margin = 2.4;
+      if (Math.abs(lx) <= lz.halfW + margin && Math.abs(lzLocal) <= lz.halfD + margin) {
+        // Push perpendicular out of trench along shortest escape axis
+        const penX = (lz.halfW + margin) - Math.abs(lx);
+        const penZ = (lz.halfD + margin) - Math.abs(lzLocal);
+        let pushX = 0;
+        let pushZ = 0;
+        if (penZ <= penX) pushZ = lzLocal >= 0 ? 1 : -1;
+        else pushX = lx >= 0 ? 1 : -1;
+        const wCos = Math.cos(lz.rotY || 0);
+        const wSin = Math.sin(lz.rotY || 0);
+        out.x += (pushX * wCos - pushZ * wSin) * 5.2;
+        out.z += (pushX * wSin + pushZ * wCos) * 5.2;
+      }
+    }
+    return out;
+  }
+
+  _applyObstacleAvoidance(origin, moveX, moveZ, collisionWorld, out) {
+    if (!collisionWorld) return out;
+    const len = Math.hypot(moveX, moveZ);
+    if (len < 0.05) return out;
+    this._losOrigin.set(origin.x, origin.y + 1.0, origin.z);
+    this._losDir.set(moveX / len, 0, moveZ / len);
+    const hit = collisionWorld.raycastFirstHitDistance(this._losOrigin, this._losDir, 3.2);
+    if (hit > 0 && hit < 3.2) {
+      // Steer tangentially around wall/pillar instead of getting stuck
+      out.x += -this._losDir.z * 3.8;
+      out.z += this._losDir.x * 3.8;
+    }
+    return out;
   }
 
   _groundY(x, z) {
@@ -164,7 +214,7 @@ export class CombatManager {
     if (!refs?.origMats?.length) return;
     for (let i = 0; i < refs.origMats.length; i++) {
       const entry = refs.origMats[i];
-      entry.mesh.material = enabled ? refs.hitFlashMat : entry.mat;
+      entry.mesh.material = enabled ? (entry.flashMat || entry.mat) : entry.mat;
     }
   }
 
@@ -260,7 +310,7 @@ export class CombatManager {
       if (e.staggerTimer > 0) dmg *= 1.5;
 
       e.hp -= dmg;
-      e.hitFlash = 0.1;
+      e.hitFlash = 0.12;
       this._setHitFlash(e.refs, true);
       e.flashed = true;
 
@@ -316,7 +366,7 @@ export class CombatManager {
         }
       }
 
-      b.hitFlash = 0.09;
+      b.hitFlash = 0.12;
       this._setHitFlash(b.refs, true);
       b.flashed = true;
       hitCount++;
@@ -343,6 +393,7 @@ export class CombatManager {
       b.phaseFlags.p2 = true; b.phase = 2;
       this.sfx.playBossRoar();
       this.callbacks.onHitJuice?.(true);
+      this.callbacks.onBossPhaseShift?.(2);
       this.callbacks.onToast?.('PHASE 2/4 · WRATH OF THE ABYSS — MOLTEN ARMOR IGNITED!');
       this._spawnEnemy('abyss_knight', 444, -6);
       this._spawnEnemy('soul_watcher', 446, 6);
@@ -352,6 +403,7 @@ export class CombatManager {
       this.sfx.playBossRoar();
       this.fortress.shatterThrone();
       this.callbacks.onHitJuice?.(true);
+      this.callbacks.onBossPhaseShift?.(3);
       this.callbacks.onToast?.('PHASE 3/4 · THE FALLEN THRONE — ABYSSAL PILLARS!');
     }
     if (ratio <= th[3] && !b.phaseFlags.p4) {
@@ -364,6 +416,7 @@ export class CombatManager {
       b.mesh.scale.setScalar(1.22);
       this.sfx.playBossRoar();
       this.callbacks.onHitJuice?.(true);
+      this.callbacks.onBossPhaseShift?.(4);
       this.callbacks.onToast?.('PHASE 4/4 · TRUE DEMON FORM — FINAL COVENANT READY!');
     }
   }
@@ -610,10 +663,19 @@ export class CombatManager {
       if (isRanged && dist < 7.5) {
         vx -= nx * e.speed * 0.72; vz -= nz * e.speed * 0.72;
       } else if (dist > e.range * 0.92) {
-        // Slight flanking arc so mobs circle aggressively!
-        vx += (nx - nz * 0.28 * e.flankSign) * e.speed;
-        vz += (nz + nx * 0.28 * e.flankSign) * e.speed;
+        // Tactical flanking arc so mobs circle aggressively instead of straight-lining
+        vx += (nx - nz * 0.34 * e.flankSign) * e.speed;
+        vz += (nz + nx * 0.34 * e.flankSign) * e.speed;
       }
+      // Lava avoidance steering (enemies steer out of magma trenches & fissures)
+      this._computeLavaAvoidance(e.pos.x, e.pos.y, e.pos.z, this._avoidVec);
+      vx += this._avoidVec.x;
+      vz += this._avoidVec.z;
+      // BVH obstacle avoidance steering (whisker ray around pillars & walls)
+      this._avoidVec.set(0, 0, 0);
+      this._applyObstacleAvoidance(e.pos, vx, vz, collisionWorld, this._avoidVec);
+      vx += this._avoidVec.x;
+      vz += this._avoidVec.z;
       e.pos.x += vx * dt;
       e.pos.z += vz * dt;
       e.pos.y = this._groundY(e.pos.x, e.pos.z);
@@ -747,14 +809,31 @@ export class CombatManager {
       b.aiState = 'chase';
       if (dist > 5.0 && b.id !== 'soulMatriarch') {
         const sp = b.id === 'finalDemonLord' ? 3.8 + b.phase * 0.5 : 3.4;
-        b.pos.x += (dx / dist) * sp * dt;
-        b.pos.z += (dz / dist) * sp * dt;
+        const bnx = dx / dist;
+        const bnz = dz / dist;
+        const flankBias = Math.sin(elapsedSec * 0.85 + i * 2.1) * 0.32;
+        let bvx = (bnx - bnz * flankBias) * sp;
+        let bvz = (bnz + bnx * flankBias) * sp;
+        this._computeLavaAvoidance(b.pos.x, b.pos.y, b.pos.z, this._avoidVec);
+        bvx += this._avoidVec.x * 0.8;
+        bvz += this._avoidVec.z * 0.8;
+        this._avoidVec.set(0, 0, 0);
+        this._applyObstacleAvoidance(b.pos, bvx, bvz, collisionWorld, this._avoidVec);
+        bvx += this._avoidVec.x * 0.7;
+        bvz += this._avoidVec.z * 0.7;
+        b.pos.x += bvx * dt;
+        b.pos.z += bvz * dt;
         b.pos.y = this._groundY(b.pos.x, b.pos.z);
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
         b.mesh.position.copy(b.pos);
       } else if (b.id === 'soulMatriarch' && dist < 8.5) {
-        b.pos.x -= (dx / dist) * 2.8 * dt;
-        b.pos.z -= (dz / dist) * 2.8 * dt;
+        let bvx = -(dx / dist) * 2.8;
+        let bvz = -(dz / dist) * 2.8;
+        this._computeLavaAvoidance(b.pos.x, b.pos.y, b.pos.z, this._avoidVec);
+        bvx += this._avoidVec.x * 0.7;
+        bvz += this._avoidVec.z * 0.7;
+        b.pos.x += bvx * dt;
+        b.pos.z += bvz * dt;
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 0.9, 3.0);
         b.mesh.position.copy(b.pos);
       }

@@ -252,7 +252,13 @@ export function buildEnemyRig(typeId, materialLib, charMat) {
     if (o.isMesh && !o.material?.transparent) {
       o.castShadow = false;
       o.receiveShadow = true;
-      refs.origMats.push({ mesh: o, mat: o.material });
+      let flashMat = o.material;
+      if (o.material && o.material.isMeshStandardMaterial) {
+        flashMat = o.material.clone();
+        flashMat.emissive = new THREE.Color(0xffb866);
+        flashMat.emissiveIntensity = 0.55;
+      }
+      refs.origMats.push({ mesh: o, mat: o.material, flashMat });
     }
   });
 

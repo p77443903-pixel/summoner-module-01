@@ -142,6 +142,7 @@ const combatManager = new CombatManager(
   engine.scene, materialLib, charMat, fortress, vfx, sfx, bossUi,
   {
     onToast: (msg) => hud.showToast(msg),
+    onBossPhaseShift: () => engine.triggerBossPhaseShift(1.0),
     onHitJuice: (heavy) => {
       if (heavy) {
         hitStopTimer = 0.04; // Crisp 40ms heavy impact hit-stop!
@@ -200,6 +201,7 @@ const allLavaZones = [
   ...(ashenDemon.lavaZones || []),
   ...(fortress.lavaZones || []),
 ];
+combatManager.setLavaZones(allLavaZones);
 function isPointInLava(x, y, z) {
   for (let i = 0; i < allLavaZones.length; i++) {
     const lz = allLavaZones[i];
@@ -383,12 +385,13 @@ const hud = new HudController({
     animCtrl.triggerSupport();
     covenant.shareHP();
     quarksVfx.spawnCovenantSparks(playerPos);
+    engine.triggerDivineCovenantGlow(0.75);
     altarPulse = 1.25;
   },
   onCovenantShare: (type) => {
-    if (type === 'hp') { animCtrl.triggerSupport(); covenant.shareHP(); quarksVfx.spawnCovenantSparks(playerPos); }
-    else if (type === 'xp') { animCtrl.triggerSupport(); covenant.shareXP(); quarksVfx.spawnCovenantSparks(playerPos); }
-    else if (type === 'link') { covenant.reinforceLink(); quarksVfx.spawnCovenantSparks(playerPos); sfx.playCovenantPulse('xp'); }
+    if (type === 'hp') { animCtrl.triggerSupport(); covenant.shareHP(); quarksVfx.spawnCovenantSparks(playerPos); engine.triggerDivineCovenantGlow(0.7); }
+    else if (type === 'xp') { animCtrl.triggerSupport(); covenant.shareXP(); quarksVfx.spawnCovenantSparks(playerPos); engine.triggerDivineCovenantGlow(0.7); }
+    else if (type === 'link') { covenant.reinforceLink(); quarksVfx.spawnCovenantSparks(playerPos); engine.triggerDivineCovenantGlow(0.95); sfx.playCovenantPulse('xp'); }
     else if (type === 'loot') {
       covenant.requestAllyReturn();
       sfx.playCovenantPulse('hp');

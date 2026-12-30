@@ -307,7 +307,13 @@ export function buildBossRig(bossId, materialLib) {
     if (o.isMesh && !o.material?.transparent) {
       o.castShadow = false;
       o.receiveShadow = true;
-      refs.origMats.push({ mesh: o, mat: o.material });
+      let flashMat = o.material;
+      if (o.material && o.material.isMeshStandardMaterial) {
+        flashMat = o.material.clone();
+        flashMat.emissive = new THREE.Color(0xff9f45);
+        flashMat.emissiveIntensity = 0.48;
+      }
+      refs.origMats.push({ mesh: o, mat: o.material, flashMat });
     }
   });
 

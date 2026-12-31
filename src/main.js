@@ -6,6 +6,7 @@ import { PBRMaterialLibrary } from './graphics/PBRMaterialLibrary.js';
 import { createCharacterMaterials } from './graphics/CharacterMaterials.js';
 import { EnginePipeline } from './graphics/EnginePipeline.js';
 import { QuarksVFXSystem } from './graphics/QuarksVFXSystem.js';
+import { PooledParticleDirector } from './engine/PooledParticleDirector.ts';
 import { RaycastCamera } from './core/RaycastCamera.js';
 import { CollisionWorld } from './core/CollisionWorld.js';
 import { CharacterPhysics } from './core/CharacterPhysics.js';
@@ -50,6 +51,16 @@ const sfx = new SoundEngine();
 // GPU-batched particle VFX powered by three.quarks BatchedRenderer
 const quarksVfx = new QuarksVFXSystem(engine.scene);
 const vfx = new CombatVFX(engine.scene, materialLib, quarksVfx);
+
+// Zero-GC 2-draw-call pooled particle director synced to AdaptivePerformanceGovernor
+const pooledParticles = new PooledParticleDirector(engine.scene);
+pooledParticles.setProjection(engine.camera.fov, engine.renderer.domElement.height);
+if (engine.governor) {
+  pooledParticles.setBudget(engine.governor.profile.particleBudget);
+  engine.governor.onTierChanged((_t, profile) => pooledParticles.setBudget(profile.particleBudget));
+  engine.governor.onResize(() => pooledParticles.setProjection(engine.camera.fov, engine.renderer.domElement.height));
+}
+let ambientParticleAccum = 0;
 
 // 1. Build 1000x1000 BVH-Accelerated Gold Arena World + Three.js Water Grand Sea
 const worldTerrain = new WorldTerrain(engine.scene, materialLib);
@@ -339,11 +350,13 @@ const triggerPrimaryAttack = () => {
   if (res?.type === 'sword') {
     altarPulse = res.comboStep === 4 ? 1.35 : 0.7;
     if (res.comboStep === 4) engine.triggerDivineCovenantGlow(1.25);
+    pooledParticles.burst('runeSpark', playerPos.x, playerPos.y + 1.25, playerPos.z, res.comboStep === 4 ? 18 : 10);
     const dmg = BALANCE_CONFIG.godCharacter.swordComboDamage[res.comboStep - 1] * forgeBonus;
     checkWardStoneHits(playerPos, 7.5);
     combatManager.playerAttackHit(playerPos, 4.8, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0);
   } else if (res?.type === 'pistol') {
     altarPulse = 0.45;
+    pooledParticles.burst('muzzle', playerPos.x, playerPos.y + 1.35, playerPos.z, 6);
     const dmg = BALANCE_CONFIG.godCharacter.pistolBoltDamage * forgeBonus;
     checkWardStoneHits(playerPos, 36);
     combatManager.playerAttackHit(playerPos, 32, dmg, 'pistols', engine.camera, false);
@@ -528,7 +541,9 @@ function updatePerfBadge(rawDt) {
     fpsAccum = 0;
     if (debugOverlayVisible && perfBadge.style.display !== 'none') {
       const modeTag = engine.isMobile ? 'MOB' : 'DESK';
-      perfBadge.textContent = `FPS ${currentFps} · DC ${lastDrawCalls} · BVH ${collisionWorld.getColliderCount()} · ${modeTag}`;
+      const gov = engine.getGovernorSnapshot();
+      const tierTag = gov ? ` · ${gov.tier.toUpperCase()} ${Math.round(gov.renderScale * 100)}%` : '';
+      perfBadge.textContent = `FPS ${currentFps} · DC ${lastDrawCalls} · BVH ${collisionWorld.getColliderCount()} · ${modeTag}${tierTag}`;
     }
   }
 }
@@ -540,6 +555,9 @@ function animate(now) {
   const dt = Math.min(rawDt, 0.033);
   lastTime = now;
   elapsedSec += dt;
+
+  // Adaptive Performance Governor MUST run first each frame (zero allocations)
+  engine.updateGovernor(rawDt);
 
   // Live 3D Lobby Showcase
   if (inLobby) {
@@ -557,6 +575,7 @@ function animate(now) {
     animCtrl.update(dt, elapsedSec, 0);
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt, playerPos);
+    pooledParticles.update(dt);
     engine.updateBiomeTransition(dt);
     engine.followShadowTarget(playerPos);
     engine.render();
@@ -592,6 +611,7 @@ function animate(now) {
     animCtrl.update(dt, elapsedSec, 0);
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt, playerPos);
+    pooledParticles.update(dt);
     vfx.update(dt);
     engine.updateBiomeTransition(dt);
     engine.followShadowTarget(playerPos);
@@ -689,6 +709,7 @@ function animate(now) {
         const lethal = hud.applyHazardDamage(burnDmg, true);
         quarksVfx.spawnLavaSparks(playerPos);
         quarksVfx.spawnFootFire(playerPos);
+        pooledParticles.burst('ember', playerPos.x, playerPos.y + 0.35, playerPos.z, activeLava ? 8 : 4);
         engine.triggerLavaBurnTint?.(activeLava ? 1.0 : 0.55);
         camShakeTimer = Math.max(camShakeTimer, activeLava ? 0.1 : 0.04);
         if (lethal) {
@@ -774,7 +795,21 @@ function animate(now) {
   animCtrl.update(dt, elapsedSec, speedRatio);
   covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld, combatManager.getActiveTelegraphs());
   combatManager.update(dt, elapsedSec, playerPos, animCtrl.isGuarding, animCtrl.parryWindowTimer > 0, engine.camera, collisionWorld);
+  // Throttled zero-GC biome ambience (0.75s interval, 2 draw calls total)
+  ambientParticleAccum += dt;
+  if (ambientParticleAccum >= 0.75) {
+    ambientParticleAccum = 0;
+    const ox = playerPos.x + (Math.random() - 0.5) * 16;
+    const oz = playerPos.z + (Math.random() - 0.5) * 16;
+    const oy = playerPos.y + 1.5 + Math.random() * 2.5;
+    if (worldState.currentRegion === 'demon_territory') pooledParticles.emit('ember', ox, oy, oz, 3);
+    else if (worldState.currentRegion === 'ashen_frontier') pooledParticles.emit('ash', ox, oy, oz, 2);
+    else if (worldState.currentRegion === 'golden_kingdom') pooledParticles.emit('goldDust', ox, oy, oz, 2);
+    else pooledParticles.emit('petal', ox, oy, oz, 2);
+  }
+
   quarksVfx.update(dt, playerPos);
+  pooledParticles.update(dt);
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
   engine.followShadowTarget(playerPos);
@@ -842,9 +877,16 @@ window.__SUMMONER_STAGE__ = {
     isOccluded: raycastCamera.isOccluded,
   }),
   isInLava: () => !!isPointInLava(playerPos.x, playerPos.y, playerPos.z),
+  getGovernorSnapshot: () => {
+    const s = engine.getGovernorSnapshot();
+    return s ? { ...s } : null;
+  },
+  getParticleStats: () => ({ ...pooledParticles.getStats() }),
   getLibrariesStatus: () => ({
     postprocessing: !!(engine.colorDirector || (engine.bloomPass && engine.smaaEffect && engine.vignetteEffect)),
     colorGradingDirector: !!engine.colorDirector,
+    adaptivePerformanceGovernor: !!engine.governor,
+    pooledParticleDirector: !!pooledParticles,
     threeMeshBvh: !!collisionWorld.mergedMesh?.geometry?.boundsTree && !!worldTerrain.terrainMesh.geometry.boundsTree,
     threeQuarks: !!quarksVfx.batchRenderer,
     cameraControls: !!raycastCamera.controls,
@@ -854,5 +896,10 @@ window.__SUMMONER_STAGE__ = {
     threeWater: !!worldTerrain.grandSea,
   }),
 };
+
+window.addEventListener('beforeunload', () => {
+  pooledParticles.dispose(engine.scene);
+  engine.dispose();
+});
 
 requestAnimationFrame(animate);

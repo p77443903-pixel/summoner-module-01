@@ -13,6 +13,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ColorGradingDirector } from '../engine/ColorGradingDirector.ts';
+import { AdaptivePerformanceGovernor } from '../engine/AdaptivePerformanceGovernor.ts';
 import { BALANCE_CONFIG } from '../config/balanceConfig.js';
 import { BIOME_PRESETS } from '../config/biomeConfig.js';
 
@@ -50,6 +51,7 @@ export class EnginePipeline {
     this.currentBiome = BIOME_PRESETS.sacred_lands;
     this.targetBiome = BIOME_PRESETS.sacred_lands;
     this.colorDirector = null;
+    this.governor = null;
     this._mobileLavaFlash = 0;
     this._mobileDivineFlash = 0;
 
@@ -97,7 +99,25 @@ export class EnginePipeline {
       this._setupPostProcessing(width, height);
     }
 
-    window.addEventListener('resize', () => this.resize());
+    // Single resize & dynamic resolution driver (lock mobile tier to 'low' so DPR stays <= 1.0 & shadow <= 512)
+    this.governor = new AdaptivePerformanceGovernor(this.renderer, this.isMobile ? 'low' : 'medium');
+    if (this.isMobile) {
+      this.governor.setTier('low');
+    }
+    this._lastShadowSize = this.keyLight.shadow.mapSize.x;
+    this.governor.onResize((w, h) => this._handleResize(w, h));
+    this.governor.onTierChanged((_tier, profile) => {
+      const targetSize = this.isMobile ? Math.min(512, profile.shadowMapSize) : profile.shadowMapSize;
+      if (targetSize !== this._lastShadowSize) {
+        this._lastShadowSize = targetSize;
+        if (this.keyLight.shadow.map) {
+          this.keyLight.shadow.map.dispose();
+          this.keyLight.shadow.map = null;
+        }
+        this.keyLight.shadow.mapSize.setScalar(targetSize);
+        this.keyLight.shadow.needsUpdate = true;
+      }
+    });
   }
 
   _setupIBL() {
@@ -333,14 +353,32 @@ export class EnginePipeline {
     }
   }
 
-  resize() {
-    const width = Math.max(window.innerWidth, 1);
-    const height = Math.max(window.innerHeight, 1);
+  updateGovernor(dt) {
+    this.governor?.update(dt);
+  }
+
+  getGovernorSnapshot() {
+    return this.governor ? this.governor.getSnapshot() : null;
+  }
+
+  _handleResize(w, h) {
+    const width = Math.max(w, 1);
+    const height = Math.max(h, 1);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height, false);
     if (this.colorDirector) this.colorDirector.setSize(width, height);
     else this.composer?.setSize(width, height);
+  }
+
+  resize() {
+    if (this.governor) {
+      this.governor.resize();
+      return;
+    }
+    const width = Math.max(window.innerWidth, 1);
+    const height = Math.max(window.innerHeight, 1);
+    this.renderer.setSize(width, height, false);
+    this._handleResize(width, height);
   }
 
   render() {
@@ -355,6 +393,7 @@ export class EnginePipeline {
   }
 
   dispose() {
+    this.governor?.dispose();
     this.envRenderTarget?.dispose();
     this._pmrem?.dispose();
     if (this.colorDirector) this.colorDirector.dispose();

@@ -4,6 +4,7 @@ import { buildEnemyRig } from './EnemyRigFactory.js';
 import { buildBossRig } from './BossRigFactory.js';
 import { getTerrainHeight } from '../world/WorldTerrain.js';
 import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
+import { BossTelegraphPool, clampBossToArenaBounds } from '../engine/BossCinemaAndTelegraphs.js';
 
 /**
  * SUMMONER — Module 01: Aggressive Action-RPG Combat Manager (Pass C Upgrade)
@@ -49,6 +50,13 @@ export class CombatManager {
     this._avoidVec = new THREE.Vector3();
 
     this._initTelegraphPool();
+    this.telegraphRings = new BossTelegraphPool(scene, 8);
+    this.bossArenaBounds = {
+      dreadMarshal: { minX: 368, maxX: 402, minZ: -2, maxZ: 28, padding: 2.0 },
+      abyssalDragon: { minX: 368, maxX: 402, minZ: -30, maxZ: -2, padding: 2.2 },
+      soulMatriarch: { minX: 402, maxX: 430, minZ: -26, maxZ: -4, padding: 1.8 },
+      finalDemonLord: { minX: 430, maxX: 470, minZ: -24, maxZ: 24, padding: 2.2 },
+    };
     this._initProjectilePool();
     this._spawnAll16BestiaryUnits();
     this._spawnAll4Bosses();
@@ -170,14 +178,14 @@ export class CombatManager {
 
       tg.group.position.set(tg.posX, tg.posY, tg.posZ);
       tg.group.rotation.set(0, yaw, 0);
-      tg.circleFill.visible = shape === 'circle';
-      tg.circleRim.visible = shape === 'circle';
+      tg.circleFill.visible = false;
+      tg.circleRim.visible = false;
       tg.coneMesh.visible = shape === 'cone';
       tg.lineMesh.visible = shape === 'line';
 
       if (shape === 'circle') {
-        tg.circleFill.scale.setScalar(radius);
-        tg.circleRim.scale.setScalar(radius);
+        const hex = '#' + (color >>> 0).toString(16).padStart(6, '0');
+        this.telegraphRings.spawn(pos, radius, duration, hex);
       } else if (shape === 'cone') {
         tg.coneMesh.scale.setScalar(radius);
         tg.coneMesh.rotation.y = -Math.PI * 0.5;
@@ -489,6 +497,7 @@ export class CombatManager {
   }
 
   update(dt, elapsedSec, playerPos, isGuarding, isParrying, camera, collisionWorld = null) {
+    this.telegraphRings.update(dt);
     // 1. Tick pooled telegraph ground decals (circle / cone / line)
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i];
@@ -795,6 +804,7 @@ export class CombatManager {
         b.dashVel.multiplyScalar(Math.max(0, 1 - dt * 5.0));
         b.pos.y = this._groundY(b.pos.x, b.pos.z);
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       }
 
@@ -830,6 +840,7 @@ export class CombatManager {
         b.pos.z += bvz * dt;
         b.pos.y = this._groundY(b.pos.x, b.pos.z);
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       } else if (b.id === 'soulMatriarch' && dist < 8.5) {
         let bvx = -(dx / dist) * 2.8;
@@ -840,6 +851,7 @@ export class CombatManager {
         b.pos.x += bvx * dt;
         b.pos.z += bvz * dt;
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 0.9, 3.0);
+        clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       }
 

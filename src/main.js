@@ -10,6 +10,8 @@ import { PooledParticleDirector } from './engine/PooledParticleDirector.ts';
 import { CharacterPostureController } from './engine/CapeClothAndPosture.js';
 import { SwordTrailRibbon, CombatJuiceManager } from './engine/CombatJuiceVFX.js';
 import { loadHeroOrFallback } from './engine/GLBCharacterAdapter.js';
+import { createInteractiveGrassField, BiomeAmbientParticles, FootstepDustPool } from './engine/WorldFoliageAndAtmosphere.js';
+import { FinalCovenantFinisher, BiomeVisibilityCuller } from './engine/BossCinemaAndTelegraphs.js';
 import { RaycastCamera } from './core/RaycastCamera.js';
 import { CollisionWorld } from './core/CollisionWorld.js';
 import { CharacterPhysics } from './core/CharacterPhysics.js';
@@ -132,6 +134,32 @@ loadHeroOrFallback('/models/god.glb').then((loadedHero) => {
   godRig.applyHeroModel(loadedHero);
 });
 
+// Phase 3/4: Interactive Sacred Lands grass, ambient biome particles, footstep dust, finisher & biome culler
+const REGION_TO_BIOME = {
+  sacred_lands: 'sacred',
+  golden_kingdom: 'golden',
+  ashen_frontier: 'ashen',
+  demon_territory: 'demon',
+};
+const interactiveGrass = createInteractiveGrassField(engine.scene, {
+  count: engine.isMobile ? 420 : 600,
+  center: new THREE.Vector3(-218, 0, -20),
+  radius: 34,
+  getGroundHeight: getTerrainHeight,
+});
+const biomeAmbient = new BiomeAmbientParticles(engine.scene, engine.isMobile ? 90 : 140);
+const footstepDust = new FootstepDustPool(engine.scene, 24);
+const covenantFinisher = new FinalCovenantFinisher(engine.scene);
+const biomeCuller = new BiomeVisibilityCuller();
+if (sacredLands.group) biomeCuller.register('sacred', sacredLands.group);
+if (interactiveGrass.mesh) biomeCuller.register('sacred', interactiveGrass.mesh);
+if (goldenKingdom.group) biomeCuller.register('golden', goldenKingdom.group);
+if (ashenDemon.group) biomeCuller.register('ashen', ashenDemon.group);
+if (fortress.group) biomeCuller.register('demon', fortress.group);
+biomeCuller.setActiveBiome('sacred');
+biomeAmbient.setBiome('sacred');
+let footstepDustAccum = 0;
+
 // Load Blender 4.0 GLB pedestal via GLTFLoader + DRACOLoader
 let lobbyPedestal = null;
 const dracoLoader = new DRACOLoader();
@@ -170,6 +198,8 @@ const bossUi = new BossAndEndgameUI({
     quarksVfx.spawnCovenantSparks(playerPos);
     engine.triggerDivineCovenantGlow(1.35);
     animCtrl.triggerDivinePower(playerYaw);
+    const lord = combatManager.bosses.find((b) => b.id === 'finalDemonLord' && b.alive);
+    covenantFinisher.trigger(lord ? lord.pos : playerPos, raycastCamera);
     combatManager.triggerFinalDivineCovenant(playerPos, engine.camera);
   },
 });
@@ -717,6 +747,9 @@ function animate(now) {
     worldState.currentRegion = region.id;
     worldState.currentRegionLabel = region.label;
     engine.setBiome(region.id);
+    const biomeKey = REGION_TO_BIOME[region.id] || 'sacred';
+    biomeAmbient.setBiome(biomeKey);
+    biomeCuller.setActiveBiome(biomeKey);
     worldHud.setRegionLabel(region.label);
     hud.syncWorldStatus(worldState);
   }
@@ -846,7 +879,8 @@ function animate(now) {
   ashenDemon.update(dt, elapsedSec, worldState);
   fortress.update(dt, elapsedSec);
   mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones, collisionWorld);
-  const combatDt = combatJuice.getScaledDelta(dt);
+  const finisherScale = covenantFinisher.update(dt);
+  const combatDt = combatJuice.getScaledDelta(dt) * finisherScale;
   animCtrl.update(combatDt, elapsedSec, speedRatio, _turnBank);
   const canPostureArms = animCtrl.state === 'idle' || animCtrl.state === 'pistol_fire';
   postureCtrl.update(
@@ -897,6 +931,24 @@ function animate(now) {
   quarksVfx.update(dt, playerPos);
   pooledParticles.update(dt);
   combatJuice.update(dt, playerPos.y);
+  interactiveGrass.update(elapsedSec, playerPos);
+  biomeAmbient.update(playerPos, dt, elapsedSec);
+  if (physRes.speed > 2.5 && !physRes.isAirborne) {
+    footstepDustAccum += dt;
+    const stepInterval = sprinting ? 0.2 : 0.34;
+    if (footstepDustAccum >= stepInterval) {
+      footstepDustAccum = 0;
+      const surface =
+        worldState.currentRegion === 'demon_territory' ? 'demon'
+          : worldState.currentRegion === 'ashen_frontier' ? 'ash'
+            : worldState.currentRegion === 'golden_kingdom' ? 'stone'
+              : 'grass';
+      footstepDust.spawn(playerPos, surface);
+    }
+  } else {
+    footstepDustAccum = 0;
+  }
+  footstepDust.update(dt);
   if (hero) {
     if (hurtExprTimer > 0) hurtExprTimer = Math.max(0, hurtExprTimer - dt);
     if (hero.faceController) {

@@ -5,6 +5,7 @@ import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 import { buildWaterNormalTexture } from '../graphics/PBRMaterialLibrary.js';
 import { IS_MOBILE_GPU } from '../graphics/EnginePipeline.js';
 import { getProceduralPBRMaterial } from '../engine/ProceduralPBRFactory.js';
+import { createLuminousForestInstanced } from '../engine/WorldFoliageAndAtmosphere.js';
 
 /**
  * SUMMONER — Module 01: WEST — Sacred Lands & Acropolis GOD Temple (Pass B Upgrade)
@@ -390,44 +391,16 @@ export class SacredLandsBuilder {
       spots.push([x, getTerrainHeight(x, z), z, 0.88 + (i % 5) * 0.24]);
     }
 
-    const trunkGeo = buildMultiBranchTrunkGeometry();
-    const canopyGeo = buildOrganicFrondCanopyGeometry();
-    const vineGeo = new THREE.CylinderGeometry(0.045, 0.02, 4.2, 4);
-    vineGeo.translate(0, -2.1, 0);
+    const treePositions = spots.map(([x, y, z, s]) => ({ x, y: y - 0.35, z, scale: s * 1.45 }));
+    this.luminousForest = createLuminousForestInstanced(this.group, treePositions);
+    this.canopyRef = this.luminousForest.group;
+
     const fernGeo = new THREE.ConeGeometry(0.9, 1.35, 5, 1, true);
     fernGeo.translate(0, 0.65, 0);
-
-    const trunks = new THREE.InstancedMesh(trunkGeo, this.mat.treeBark, spots.length);
-    const canopies = new THREE.InstancedMesh(canopyGeo, this.mat.biolumLeaf, spots.length);
-    const vines = new THREE.InstancedMesh(vineGeo, this.mat.sapphireGlowSoft, spots.length * 2);
     const ferns = new THREE.InstancedMesh(fernGeo, this.mat.biolumLeaf, spots.length);
-    trunks.castShadow = true; trunks.receiveShadow = true;
-    canopies.castShadow = false; canopies.receiveShadow = false;
 
     const d = new THREE.Object3D();
-    spots.forEach(([x, y, z, s], i) => {
-      d.position.set(x, y - 0.55, z);
-      d.rotation.set((i % 3 - 1) * 0.04, i * 1.73, (i % 2 === 0 ? 1 : -1) * 0.04);
-      d.scale.setScalar(s);
-      d.updateMatrix();
-      trunks.setMatrixAt(i, d.matrix);
-
-      d.position.set(x, y + 9.2 * s, z);
-      d.rotation.set(0, i * 1.15, 0);
-      d.scale.setScalar(s * 1.05);
-      d.updateMatrix();
-      canopies.setMatrixAt(i, d.matrix);
-
-      // Pair of glowing hanging vines
-      for (let v = 0; v < 2; v++) {
-        const va = i * 1.3 + v * 2.7;
-        d.position.set(x + Math.cos(va) * 2.9 * s, y + 8.9 * s, z + Math.sin(va) * 2.9 * s);
-        d.rotation.set(0, 0, 0);
-        d.scale.set(s, s * (0.8 + v * 0.35), s);
-        d.updateMatrix();
-        vines.setMatrixAt(i * 2 + v, d.matrix);
-      }
-
+    spots.forEach(([x, y, z], i) => {
       // Ground bioluminescent fern clump near trunk base
       d.position.set(x + Math.cos(i) * 2.2, y - 0.08, z + Math.sin(i) * 2.2);
       d.rotation.set(0.08, i * 0.8, 0.06);
@@ -435,9 +408,8 @@ export class SacredLandsBuilder {
       d.updateMatrix();
       ferns.setMatrixAt(i, d.matrix);
     });
-    [trunks, canopies, vines, ferns].forEach((m) => (m.instanceMatrix.needsUpdate = true));
-    this.group.add(trunks, canopies, vines, ferns);
-    this.canopyRef = canopies;
+    ferns.instanceMatrix.needsUpdate = true;
+    this.group.add(ferns);
 
     // GPU-batched bioluminescent fireflies drifting through the Luminous Forest
     if (this.quarksVfx) {
@@ -663,6 +635,7 @@ export class SacredLandsBuilder {
   }
 
   update(dt, elapsedSec, worldState) {
+    this.luminousForest?.update(elapsedSec);
     if (this.altarCrystal) {
       this.altarCrystal.rotation.y += dt * (worldState.altarIgnited ? 2.1 : 0.7);
       this.altarCrystal.position.y = 6.5 + Math.sin(elapsedSec * 2) * 0.3;

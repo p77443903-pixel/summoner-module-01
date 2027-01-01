@@ -7,6 +7,8 @@ import { createCharacterMaterials } from './graphics/CharacterMaterials.js';
 import { EnginePipeline } from './graphics/EnginePipeline.js';
 import { QuarksVFXSystem } from './graphics/QuarksVFXSystem.js';
 import { PooledParticleDirector } from './engine/PooledParticleDirector.ts';
+import { CharacterPostureController } from './engine/CapeClothAndPosture.js';
+import { SwordTrailRibbon, CombatJuiceManager } from './engine/CombatJuiceVFX.js';
 import { RaycastCamera } from './core/RaycastCamera.js';
 import { CollisionWorld } from './core/CollisionWorld.js';
 import { CharacterPhysics } from './core/CharacterPhysics.js';
@@ -61,6 +63,19 @@ if (engine.governor) {
   engine.governor.onResize(() => pooledParticles.setProjection(engine.camera.fov, engine.renderer.domElement.height));
 }
 let ambientParticleAccum = 0;
+
+// Phase 2: Athletic posture/recoil, 3D sapphire-gold sword ribbon & pooled combat juice
+const postureCtrl = new CharacterPostureController();
+const swordTrail = new SwordTrailRibbon(engine.scene, { segments: 7 });
+const combatJuice = new CombatJuiceManager(engine.scene, { maxSparks: engine.isMobile ? 96 : 160 });
+const _hiltWorld = new THREE.Vector3();
+const _tipWorld = new THREE.Vector3();
+const _muzzleTmp = new THREE.Vector3();
+const _tracerTarget = new THREE.Vector3();
+let _prevSwordActive = false;
+let _wasAirborne = false;
+let _prevYaw = 0;
+let _turnBank = 0;
 
 // 1. Build 1000x1000 BVH-Accelerated Gold Arena World + Three.js Water Grand Sea
 const worldTerrain = new WorldTerrain(engine.scene, materialLib);
@@ -155,11 +170,17 @@ const combatManager = new CombatManager(
   {
     onToast: (msg) => hud.showToast(msg),
     onBossPhaseShift: () => engine.triggerBossPhaseShift(1.0),
-    onHitJuice: (heavy) => {
+    onHitJuice: (heavy, durationSec = 0.045) => {
       if (heavy) {
-        hitStopTimer = 0.04; // Crisp 40ms heavy impact hit-stop!
+        combatJuice.triggerHitstop(durationSec);
         camShakeTimer = 0.18;
       }
+    },
+    onImpactSparks: (pos, count = 14) => {
+      combatJuice.spawnHitSparks(pos, count);
+    },
+    onBossSlam: (center, radius = 7.4) => {
+      combatJuice.spawnBossGroundCrack(center, Math.max(0.9, radius / 6.0));
     },
     onEnemyKilled: (enemy) => {
       worldState.gold += enemy.gold;
@@ -349,13 +370,27 @@ const triggerPrimaryAttack = () => {
   const forgeBonus = 1 + (worldState.forgeLevel - 1) * 0.22;
   if (res?.type === 'sword') {
     altarPulse = res.comboStep === 4 ? 1.35 : 0.7;
-    if (res.comboStep === 4) engine.triggerDivineCovenantGlow(1.25);
+    if (res.comboStep === 4) {
+      engine.triggerDivineCovenantGlow(1.25);
+      combatJuice.triggerHitstop(0.045);
+    }
     pooledParticles.burst('runeSpark', playerPos.x, playerPos.y + 1.25, playerPos.z, res.comboStep === 4 ? 18 : 10);
     const dmg = BALANCE_CONFIG.godCharacter.swordComboDamage[res.comboStep - 1] * forgeBonus;
     checkWardStoneHits(playerPos, 7.5);
     combatManager.playerAttackHit(playerPos, 4.8, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0);
   } else if (res?.type === 'pistol') {
     altarPulse = 0.45;
+    postureCtrl.triggerPistolRecoil(res.hand || 'right');
+    const pistolObj = res.hand === 'left' ? godRig.weapons.pistolL : godRig.weapons.pistolR;
+    if (pistolObj?.userData?.muzzle) {
+      pistolObj.userData.muzzle.getWorldPosition(_muzzleTmp);
+      _tracerTarget.set(
+        _muzzleTmp.x + Math.sin(playerYaw) * 26,
+        _muzzleTmp.y + 0.15,
+        _muzzleTmp.z + Math.cos(playerYaw) * 26
+      );
+      combatJuice.spawnPistolTracer(_muzzleTmp, _tracerTarget);
+    }
     pooledParticles.burst('muzzle', playerPos.x, playerPos.y + 1.35, playerPos.z, 6);
     const dmg = BALANCE_CONFIG.godCharacter.pistolBoltDamage * forgeBonus;
     checkWardStoneHits(playerPos, 36);
@@ -658,6 +693,14 @@ function animate(now) {
   godRig.root.rotation.y = playerYaw;
 
   const speedRatio = Math.min(1, physRes.speed / 22.0);
+  let yawDelta = playerYaw - _prevYaw;
+  while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+  while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+  const turnRate = dt > 1e-4 ? THREE.MathUtils.clamp(yawDelta / dt, -6, 6) : 0;
+  _prevYaw = playerYaw;
+  _turnBank = THREE.MathUtils.clamp(turnRate * 0.25, -1, 1);
+  if (_wasAirborne && !physRes.isAirborne) postureCtrl.triggerLanding();
+  _wasAirborne = !!physRes.isAirborne;
 
   const region = getRegionAt(playerPos.x, playerPos.z);
   if (worldState.currentRegionLabel !== region.label) {
@@ -792,9 +835,41 @@ function animate(now) {
   ashenDemon.update(dt, elapsedSec, worldState);
   fortress.update(dt, elapsedSec);
   mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones, collisionWorld);
-  animCtrl.update(dt, elapsedSec, speedRatio);
-  covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld, combatManager.getActiveTelegraphs());
-  combatManager.update(dt, elapsedSec, playerPos, animCtrl.isGuarding, animCtrl.parryWindowTimer > 0, engine.camera, collisionWorld);
+  const combatDt = combatJuice.getScaledDelta(dt);
+  animCtrl.update(combatDt, elapsedSec, speedRatio, _turnBank);
+  const canPostureArms = animCtrl.state === 'idle' || animCtrl.state === 'pistol_fire';
+  postureCtrl.update(
+    {
+      root: godRig.root,
+      torso: godRig.bones.spine,
+      leftArm: canPostureArms ? godRig.bones.leftShoulder : null,
+      rightArm: canPostureArms ? godRig.bones.rightShoulder : null,
+    },
+    {
+      dt,
+      moveSpeed: physRes.speed,
+      turnRate,
+      weaponMode: godRig.activeWeapon,
+    }
+  );
+  covenant.update(combatDt, elapsedSec, playerYaw, getGroundY, collisionWorld, combatManager.getActiveTelegraphs());
+  combatManager.update(combatDt, elapsedSec, playerPos, animCtrl.isGuarding, animCtrl.parryWindowTimer > 0, engine.camera, collisionWorld);
+
+  // Dynamic 3D sapphire-gold Sword Ribbon Trail (sampled from exact blade hilt/tip)
+  const swordObj = godRig.weapons.sword;
+  const swordActive = animCtrl.state === 'sword_combo';
+  if (swordObj?.userData?.tip) {
+    if (swordActive) {
+      godRig.root.updateMatrixWorld(true);
+      swordObj.getWorldPosition(_hiltWorld);
+      swordObj.userData.tip.getWorldPosition(_tipWorld);
+    }
+    if (swordActive !== _prevSwordActive) {
+      swordTrail.setActive(swordActive, _hiltWorld, _tipWorld);
+      _prevSwordActive = swordActive;
+    }
+    swordTrail.update(_hiltWorld, _tipWorld, dt);
+  }
   // Throttled zero-GC biome ambience (0.75s interval, 2 draw calls total)
   ambientParticleAccum += dt;
   if (ambientParticleAccum >= 0.75) {
@@ -810,6 +885,7 @@ function animate(now) {
 
   quarksVfx.update(dt, playerPos);
   pooledParticles.update(dt);
+  combatJuice.update(dt, playerPos.y);
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
   engine.followShadowTarget(playerPos);

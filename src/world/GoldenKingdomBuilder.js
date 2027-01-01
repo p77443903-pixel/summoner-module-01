@@ -4,6 +4,7 @@ import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 import { buildWaterNormalTexture } from '../graphics/PBRMaterialLibrary.js';
 import { IS_MOBILE_GPU } from '../graphics/EnginePipeline.js';
 import { buildRoyalDivineSword, buildArcaneStaff } from '../characters/WeaponForge.js';
+import { getProceduralPBRMaterial, createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: CENTER — Golden Kingdom Royal Citadel (Pass B Upgrade)
@@ -174,7 +175,7 @@ export class GoldenKingdomBuilder {
     // Grounded cobblestone citadel floor deck with inlaid gold rings
     const deck = new THREE.Mesh(
       new THREE.CylinderGeometry(68, 74, 0.75, 48),
-      this.mat.cobblestoneGold
+      getProceduralPBRMaterial('cobblestone', 10, 10)
     );
     deck.position.set(cx, cy - 0.22, cz);
     deck.receiveShadow = true;
@@ -754,7 +755,7 @@ export class GoldenKingdomBuilder {
     const roof = new THREE.Mesh(new THREE.ConeGeometry(9.8, 5.2, 4).rotateY(Math.PI / 4), this.mat.sapphireRoof);
     roof.position.set(0, 10.6, -3.2); roof.castShadow = true; guild.add(roof);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(3.0, 4.4, 0.35), this.mat.warmTimber);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(3.0, 4.4, 0.35), getProceduralPBRMaterial('temple_wood', 1, 2));
     door.position.set(0, 2.2, 1.15); guild.add(door);
     const doorGold = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.2, 8, 20, Math.PI), this.mat.burnishedGold);
     doorGold.position.set(0, 4.0, 1.25); guild.add(doorGold);
@@ -878,6 +879,7 @@ export class GoldenKingdomBuilder {
     );
     halo.position.y = 0.2;
     root.add(halo);
+    root.add(createContactShadowBlob(0.75, 0.45));
     this.group.add(root);
     this.npcs.push({ ...spec, root, hips, halo });
     this.interactables.push({

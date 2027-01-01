@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
+import { getProceduralPBRMaterial } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: Ashen Frontier (60u Wall!) & Demon Territory Exterior (1000x1000 Scale)
@@ -94,7 +95,7 @@ export class AshenAndDemonBuilder {
 
   _buildBattlefieldAndOutpost() {
     const palGeo = new THREE.BoxGeometry(0.9, 4.6, 12);
-    const palMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.92 });
+    const palMat = getProceduralPBRMaterial('ashen_barricade', 2, 1);
     for (const [px, pz, ry] of [[170, -14, 0.25], [176, 18, -0.35], [196, -6, 0.15], [202, 24, -0.2]]) {
       const p = new THREE.Mesh(palGeo, palMat);
       p.position.set(px, getTerrainHeight(px, pz) + 2.0, pz);

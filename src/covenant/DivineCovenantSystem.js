@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 import {
   buildVanguardHammer,
   buildVanguardShield,
@@ -240,6 +241,7 @@ export class DivineCovenantSystem {
       const ally = this._buildArticulatedAlly(s);
       const start = this.captain.root.position.clone().add(s.offset);
       ally.root.position.copy(start);
+      ally.root.add(createContactShadowBlob(0.72, 0.44));
       ally.pos.copy(start);
       this.scene.add(ally.root);
       this.allies.push(ally);

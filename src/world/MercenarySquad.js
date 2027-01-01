@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './WorldTerrain.js';
+import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: Hired Fantasy Mercenary 3D Followers (DEC-008 LOCKED)
@@ -57,6 +58,7 @@ export class MercenarySquad {
       root.add(leg);
     }
 
+    root.add(createContactShadowBlob(0.68, 0.44));
     const pos = new THREE.Vector3();
     return { merc, root, pos, holdPos: null };
   }

@@ -3,6 +3,7 @@ import { BALANCE_CONFIG } from '../config/balanceConfig.js';
 import { buildEnemyRig } from './EnemyRigFactory.js';
 import { buildBossRig } from './BossRigFactory.js';
 import { getTerrainHeight } from '../world/WorldTerrain.js';
+import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: Aggressive Action-RPG Combat Manager (Pass C Upgrade)
@@ -222,6 +223,7 @@ export class CombatManager {
     const spec = BALANCE_CONFIG.enemies[typeId];
     if (!spec) return null;
     const mesh = buildEnemyRig(typeId, this.materialLib, this.charMat);
+    mesh.add(createContactShadowBlob(0.72, 0.45));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
@@ -269,6 +271,7 @@ export class CombatManager {
   _spawnBoss(id, x, z) {
     const spec = BALANCE_CONFIG.bosses[id];
     const mesh = buildBossRig(id, this.materialLib);
+    mesh.add(createContactShadowBlob(id === 'abyssalDragon' ? 2.4 : 1.75, 0.56));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
@@ -324,6 +327,7 @@ export class CombatManager {
 
       hitCount++;
       this._dmgPos.copy(e.pos); this._dmgPos.y += 1.6;
+      this.callbacks.onImpactSparks?.(this._dmgPos, weaponMode === 'sword' ? 14 : 10);
       this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, dmg > baseDmg * 1.25);
       this.sfx.playHitClang(false);
 
@@ -361,7 +365,7 @@ export class CombatManager {
           b.aiState = 'stagger';
           b.stagger = 0;
           this.sfx.playWardGong();
-          this.callbacks.onHitJuice?.(true);
+          this.callbacks.onHitJuice?.(true, 0.055);
           this.callbacks.onToast?.(`${b.name.toUpperCase()} STAGGERED · 2.5S PUNISH!`);
         }
       }
@@ -371,6 +375,7 @@ export class CombatManager {
       b.flashed = true;
       hitCount++;
       this._dmgPos.copy(b.pos); this._dmgPos.y += 3.4;
+      this.callbacks.onImpactSparks?.(this._dmgPos, weaponMode === 'sword' ? 18 : 12);
       this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, b.staggered || isInterrupt);
       this.sfx.playHitClang(true);
 
@@ -851,6 +856,7 @@ export class CombatManager {
         const dealAoE = (center, radius) => {
           if (!b.alive || b.dying || b.staggered) return;
           this.vfx.spawnShockwaveRing(center, b.id === 'soulMatriarch' ? 0xa855f7 : 0xdc2626, radius);
+          this.callbacks.onBossSlam?.(center, radius);
           if (playerPos.distanceTo(center) <= radius + 0.8) {
             const dmg = isParrying ? 0 : isGuarding ? Math.round(baseDmg * 0.28) : baseDmg;
             if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);

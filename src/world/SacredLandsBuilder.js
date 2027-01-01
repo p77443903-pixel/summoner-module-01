@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 import { buildWaterNormalTexture } from '../graphics/PBRMaterialLibrary.js';
 import { IS_MOBILE_GPU } from '../graphics/EnginePipeline.js';
+import { getProceduralPBRMaterial } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: WEST — Sacred Lands & Acropolis GOD Temple (Pass B Upgrade)
@@ -319,10 +320,11 @@ export class SacredLandsBuilder {
     temple.add(arch);
 
     const doorGeo = new THREE.BoxGeometry(0.45, 7.4, 3.2);
-    this.templeGateL = new THREE.Mesh(doorGeo, this.mat.burnishedGold);
+    const doorMat = getProceduralPBRMaterial('temple_wood', 1, 2);
+    this.templeGateL = new THREE.Mesh(doorGeo, doorMat);
     this.templeGateL.position.set(17.5, 5.8, -1.65);
     temple.add(this.templeGateL);
-    this.templeGateR = new THREE.Mesh(doorGeo, this.mat.burnishedGold);
+    this.templeGateR = new THREE.Mesh(doorGeo, doorMat);
     this.templeGateR.position.set(17.5, 5.8, 1.65);
     temple.add(this.templeGateR);
 

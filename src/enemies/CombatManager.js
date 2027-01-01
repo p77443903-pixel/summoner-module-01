@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BALANCE_CONFIG } from '../config/balanceConfig.js';
 import { buildEnemyRig } from './EnemyRigFactory.js';
 import { buildBossRig } from './BossRigFactory.js';
-import { getTerrainHeight } from '../world/WorldTerrain.js';
+import { getTerrainHeight, getBridgeFloorY } from '../world/WorldTerrain.js';
 import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 import { BossTelegraphPool, clampBossToArenaBounds } from '../engine/BossCinemaAndTelegraphs.js';
 
@@ -147,7 +147,10 @@ export class CombatManager {
   }
 
   _groundY(x, z) {
-    return x >= 342 ? this.fortress.floorY : getTerrainHeight(x, z);
+    if (x >= 342) return this.fortress.floorY;
+    const bridgeY = getBridgeFloorY(x, z);
+    if (bridgeY > -Infinity && x >= 224.5 && x <= 271.5) return bridgeY;
+    return Math.max(getTerrainHeight(x, z), bridgeY);
   }
 
   _initTelegraphPool() {
@@ -292,27 +295,45 @@ export class CombatManager {
   }
 
   _spawnAll16BestiaryUnits() {
-    // A. Sacred Lands — 4 Units
+    // A. Sacred Lands — 4 Units (untouched)
     this._spawnEnemy('corrupted_wolf', -325, 42);
     this._spawnEnemy('crystal_beetle', -245, 76);
     this._spawnEnemy('ancient_golem', -232, 92);
     this._spawnEnemy('fallen_guardian', -222, -98);
 
-    // B. Demon Army — 6 Units (Ashen Frontier & Demon Territory)
+    // B1. Ashen Frontier Vanguard — 8 Units (before the Chained Obsidian Bridge)
     this._spawnEnemy('demon_soldier', 175, -6);
+    this._spawnEnemy('demon_soldier', 180, 10);
     this._spawnEnemy('demon_archer', 196, -58);
+    this._spawnEnemy('demon_archer', 202, -12);
     this._spawnEnemy('demon_berserker', 208, 22);
     this._spawnEnemy('demon_mage', 216, -24);
     this._spawnEnemy('demon_flyer', 194, 34);
-    this._spawnEnemy('demon_beast', 286, -26);
+    this._spawnEnemy('demon_flyer', 210, 6);
 
-    // C. Demon Fortress Elites — 6 Units
+    // B2. Corrupted Wilds & Infernal Wastes Legion — 10 Units (guards the Demon Fortress Gate!)
+    this._spawnEnemy('demon_soldier', 280, -8);
+    this._spawnEnemy('demon_soldier', 284, 10);
+    this._spawnEnemy('demon_beast', 286, -26);
+    this._spawnEnemy('demon_beast', 292, 24);
+    this._spawnEnemy('demon_berserker', 298, -6);
+    this._spawnEnemy('demon_archer', 306, -34);
+    this._spawnEnemy('demon_mage', 308, 16);
+    this._spawnEnemy('demon_flyer', 316, -12);
+    this._spawnEnemy('abyss_knight', 324, 8);
+    this._spawnEnemy('demon_berserker', 328, -8);
+
+    // C. Demon Fortress Elites — 10 Units (must fall alongside the 3 Guardian Lords before Throne Hall opens!)
     this._spawnEnemy('abyss_knight', 356, -4);
+    this._spawnEnemy('abyss_knight', 358, 10);
     this._spawnEnemy('soul_watcher', 360, 6);
     this._spawnEnemy('executioner', 376, 16);
+    this._spawnEnemy('executioner', 378, -8);
     this._spawnEnemy('soul_witch', 410, -10);
+    this._spawnEnemy('soul_witch', 412, 8);
     this._spawnEnemy('shadow_stalker', 396, -20);
     this._spawnEnemy('hellbeast', 416, 12);
+    this._spawnEnemy('hellbeast', 420, -6);
   }
 
   _spawnBoss(id, x, z) {
@@ -584,6 +605,41 @@ export class CombatManager {
 
   getActiveTelegraphs() {
     return this.telegraphs;
+  }
+
+  getRemainingOutsideDemons() {
+    let n = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.alive && !e.dying && e.pos.x >= 160 && e.pos.x < 342) n++;
+    }
+    return n;
+  }
+
+  getRemainingFortressElites() {
+    let n = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.alive && !e.dying && e.pos.x >= 342) n++;
+    }
+    return n;
+  }
+
+  getRemainingGuardianLords() {
+    let n = 0;
+    for (let i = 0; i < this.bosses.length; i++) {
+      const b = this.bosses[i];
+      if (b.id !== 'finalDemonLord' && b.alive && !b.dying) n++;
+    }
+    return n;
+  }
+
+  canEnterFortress() {
+    return this.getRemainingOutsideDemons() === 0;
+  }
+
+  canEnterThroneHall() {
+    return this.getRemainingGuardianLords() === 0 && this.getRemainingFortressElites() === 0;
   }
 
   _hasLineOfSight(from, to, collisionWorld) {
@@ -861,6 +917,10 @@ export class CombatManager {
         b.refs.wingL.rotation.z = fl; b.refs.wingR.rotation.z = -fl;
       }
       if (b.refs.tail) b.refs.tail.rotation.y = Math.sin(elapsedSec * 2.4) * 0.25;
+      if (b.refs.jaw) {
+        const targetJaw = b.aiState === 'telegraph' ? 0.56 : (b.aiState === 'recovery' ? 0.22 : 0.1 + Math.max(0, Math.sin(elapsedSec * 2.2 + i)) * 0.12);
+        b.refs.jaw.rotation.x += (targetJaw - b.refs.jaw.rotation.x) * Math.min(1, dt * 8.0);
+      }
       if (b.refs.auraRing) b.refs.auraRing.rotation.z += dt * (b.phase === 4 ? 1.8 : 0.75);
       if (b.refs.core) {
         const pulse = 1 + Math.sin(elapsedSec * (b.phase >= 2 ? 6.0 : 2.5)) * 0.1;

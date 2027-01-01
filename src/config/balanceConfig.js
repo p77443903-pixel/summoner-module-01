@@ -23,11 +23,11 @@ export const BALANCE_CONFIG = {
     fov: 56,
     near: 0.4,
     far: 1500,
-    defaultDistance: 8.6,
+    defaultDistance: 8.2,
     minDistance: 4.0,
     maxDistance: 13.0,
-    shoulderOffsetX: 0.65,
-    heightOffset: 3.65,
+    shoulderOffsetX: 0.55,
+    heightOffset: 3.05,
     minGroundClearance: 0.6,
     minPitch: -0.38,  // look up at sky, sun, clouds and tall bosses
     maxPitch: 1.25,   // high tactical overview

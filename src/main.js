@@ -26,7 +26,7 @@ import { CombatVFX } from './characters/CombatVFX.js';
 import { DivineCovenantSystem } from './covenant/DivineCovenantSystem.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { WorldState } from './world/WorldState.js';
-import { WorldTerrain, getTerrainHeight, getRegionAt, WORLD_LANDMARKS } from './world/WorldTerrain.js';
+import { WorldTerrain, getTerrainHeight, getBridgeFloorY, getRegionAt, WORLD_LANDMARKS } from './world/WorldTerrain.js';
 import { SacredLandsBuilder } from './world/SacredLandsBuilder.js';
 import { GoldenKingdomBuilder } from './world/GoldenKingdomBuilder.js';
 import { AshenAndDemonBuilder } from './world/AshenAndDemonBuilder.js';
@@ -104,10 +104,13 @@ const sceneryBatches = batchStaticScenery(engine.scene, [sacredLands, goldenKing
 
 const getGroundY = (x, z) => {
   if (x >= 342) return fortress.floorY;
+  const bridgeY = getBridgeFloorY(x, z);
+  // Flat bridge deck always overrides underlying chasm/shelf heightmap
+  if (bridgeY > -Infinity && x >= 224.5 && x <= 271.5) return bridgeY;
   const base = getTerrainHeight(x, z);
   const keepY = goldenKingdom.getElevatedFloorY ? goldenKingdom.getElevatedFloorY(x, z, base) : base;
   const templeY = sacredLands.getElevatedFloorY ? sacredLands.getElevatedFloorY(x, z, base) : base;
-  return Math.max(base, keepY, templeY);
+  return Math.max(base, bridgeY, keepY, templeY);
 };
 
 const allInteractables = [
@@ -640,10 +643,17 @@ let currentFps = 60;
 let lastDrawCalls = 0;
 const _barrierOut = { x: 0, z: 0 };
 
+let lastGateToastAt = 0;
+let fortressUnlockedAnnounced = false;
+let throneUnlockedAnnounced = false;
+
 function barrierCheckFn(oldX, oldZ, nextX, nextZ, out = _barrierOut) {
   const inFlankLane = nextZ > 112 && nextZ < 142;
   if (!worldState.demonBridgeOpen && !inFlankLane && nextX > 234 && oldX <= 236) {
-    hud.showToast('BRIDGE SEALED · BREAK 3 WARD-STONES OR USE SOUTH CANYON FLANK');
+    if (elapsedSec - lastGateToastAt > 1.8) {
+      lastGateToastAt = elapsedSec;
+      hud.showToast('BRIDGE SEALED · BREAK 3 WARD-STONES OR USE SOUTH CANYON FLANK');
+    }
     out.x = oldX;
     out.z = nextZ;
     return out;
@@ -651,6 +661,29 @@ function barrierCheckFn(oldX, oldZ, nextX, nextZ, out = _barrierOut) {
   if (inFlankLane && nextX > 240 && !worldState.flankRouteDiscovered) {
     worldState.flankRouteDiscovered = true;
     hud.showToast('HIDDEN CANYON FLANK DISCOVERED');
+  }
+  // Stage 1 Castle Gate: blocks ALL routes (including South Canyon Flank) until outside Demon Army falls!
+  if (!combatManager.canEnterFortress() && nextX > 335 && oldX <= 338) {
+    if (elapsedSec - lastGateToastAt > 1.8) {
+      lastGateToastAt = elapsedSec;
+      const rem = combatManager.getRemainingOutsideDemons();
+      hud.showToast(`FORTRESS SEALED · DEFEAT ${rem} DEMON ARMY UNITS`);
+    }
+    out.x = oldX;
+    out.z = nextZ;
+    return out;
+  }
+  // Stage 2 Throne Hall Seal: blocks Final Demon Lord until all 3 Guardian Lords + Fortress Elites fall!
+  if (!combatManager.canEnterThroneHall() && nextX > 429 && oldX <= 432 && Math.abs(nextZ) < 26) {
+    if (elapsedSec - lastGateToastAt > 1.8) {
+      lastGateToastAt = elapsedSec;
+      const lords = combatManager.getRemainingGuardianLords();
+      const elites = combatManager.getRemainingFortressElites();
+      hud.showToast(`THRONE SEALED · DEFEAT ${lords} LORDS & ${elites} ELITES`);
+    }
+    out.x = oldX;
+    out.z = nextZ;
+    return out;
   }
   out.x = nextX;
   out.z = nextZ;
@@ -953,8 +986,20 @@ function animate(now) {
   goldenKingdom.updateWater?.(dt);
   sacredLands.update(dt, elapsedSec, worldState);
   goldenKingdom.update(dt, elapsedSec);
-  ashenDemon.update(dt, elapsedSec, worldState);
-  fortress.update(dt, elapsedSec);
+  const fortressOpen = combatManager.canEnterFortress();
+  const throneOpen = combatManager.canEnterThroneHall();
+  if (fortressOpen && !fortressUnlockedAnnounced) {
+    fortressUnlockedAnnounced = true;
+    sfx.playWardGong?.();
+    hud.showToast('DEMON ARMY ROUTED · FORTRESS GATE UNSEALED!');
+  }
+  if (throneOpen && !throneUnlockedAnnounced) {
+    throneUnlockedAnnounced = true;
+    sfx.playWardGong?.();
+    hud.showToast('ALL LORDS & ELITES FALLEN · THRONE HALL UNSEALED!');
+  }
+  ashenDemon.update(dt, elapsedSec, worldState, !fortressOpen);
+  fortress.update(dt, elapsedSec, !throneOpen);
   mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones, collisionWorld);
   const finisherScale = covenantFinisher.update(dt);
   const combatDt = combatJuice.getScaledDelta(dt) * finisherScale;
@@ -1085,6 +1130,18 @@ window.__SUMMONER_STAGE__ = {
     physics.teleport(p);
     playerPos.copy(p);
     lastSafeCheckpoint.copy(p);
+  },
+  getGroundY: (x, z) => getGroundY(x, z),
+  getProgressionStatus: () => ({
+    totalEnemies: combatManager.enemies.length,
+    outsideDemons: combatManager.getRemainingOutsideDemons(),
+    fortressElites: combatManager.getRemainingFortressElites(),
+    guardianLords: combatManager.getRemainingGuardianLords(),
+    canEnterFortress: combatManager.canEnterFortress(),
+    canEnterThroneHall: combatManager.canEnterThroneHall(),
+  }),
+  setPreviewCamera: (px, py, pz, tx, ty, tz) => {
+    raycastCamera.transitionToLookAt(new THREE.Vector3(px, py, pz), new THREE.Vector3(tx, ty, tz), true);
   },
   getPlayerPosition: () => ({ x: playerPos.x, y: playerPos.y, z: playerPos.z }),
   getPerfStats: () => ({

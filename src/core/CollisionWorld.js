@@ -211,59 +211,61 @@ export class CollisionWorld {
     const radiusSq = radius * radius;
     let totalContacts = 0;
 
-    // 1. Static merged world-space BVH (identity matrixWorld!)
+    // 1. Static merged world-space BVH (2 relaxation passes eliminate corner/thin-wall tunneling!)
     if (this.mergedMesh?.geometry?.boundsTree) {
-      _capsuleLine.start.set(position.x, bottomY, position.z);
-      _capsuleLine.end.set(position.x, topY, position.z);
-      _capsuleBox.min.set(position.x - radius, bottomY - radius, position.z - radius);
-      _capsuleBox.max.set(position.x + radius, topY + radius, position.z + radius);
+      for (let pass = 0; pass < 2; pass++) {
+        let passContacts = 0;
+        _capsuleLine.start.set(position.x, bottomY, position.z);
+        _capsuleLine.end.set(position.x, topY, position.z);
+        _capsuleBox.min.set(position.x - radius, bottomY - radius, position.z - radius);
+        _capsuleBox.max.set(position.x + radius, topY + radius, position.z + radius);
 
-      this.mergedMesh.geometry.boundsTree.shapecast({
-        intersectsBounds: (box) => box.intersectsBox(_capsuleBox),
-        intersectsTriangle: (tri) => {
-          // Ignore walkable flat/gentle ground triangles (<= ~45 deg slope)
-          _edgeAB.subVectors(tri.b, tri.a);
-          _edgeAC.subVectors(tri.c, tri.a);
-          _triNormal.crossVectors(_edgeAB, _edgeAC);
-          const nLen = _triNormal.length();
-          if (nLen < 1e-8) return false;
-          _triNormal.divideScalar(nLen);
-          // For vertical walls, |normal.y| <= cos(45°). Floor tops have |normal.y| > 0.707.
-          if (Math.abs(_triNormal.y) > maxSlopeCos) return false;
+        this.mergedMesh.geometry.boundsTree.shapecast({
+          intersectsBounds: (box) => box.intersectsBox(_capsuleBox),
+          intersectsTriangle: (tri) => {
+            // Ignore walkable flat/gentle ground triangles (<= ~45 deg slope)
+            _edgeAB.subVectors(tri.b, tri.a);
+            _edgeAC.subVectors(tri.c, tri.a);
+            _triNormal.crossVectors(_edgeAB, _edgeAC);
+            const nLen = _triNormal.length();
+            if (nLen < 1e-8) return false;
+            _triNormal.divideScalar(nLen);
+            if (Math.abs(_triNormal.y) > maxSlopeCos) return false;
 
-          const dSq = distanceCapsuleToTriangle(tri, _capsuleLine.start, _capsuleLine.end, _segPoint, _triPoint);
-          if (dSq < radiusSq) {
-            const dist = Math.sqrt(Math.max(dSq, 1e-10));
-            _push.subVectors(_segPoint, _triPoint);
-            const sideSign = _push.dot(_triNormal);
-            const depth = sideSign < 0 ? (radius + dist) : (radius - dist);
+            const dSq = distanceCapsuleToTriangle(tri, _capsuleLine.start, _capsuleLine.end, _segPoint, _triPoint);
+            if (dSq < radiusSq) {
+              const dist = Math.sqrt(Math.max(dSq, 1e-10));
+              _push.subVectors(_segPoint, _triPoint);
+              const sideSign = _push.dot(_triNormal);
+              const depth = sideSign < 0 ? (radius + dist) : (radius - dist);
 
-            if (sideSign < 0 || _push.lengthSq() < 1e-6) {
-              // Slipped slightly past face plane: push strictly outward along face normal
-              _push.set(_triNormal.x, 0, _triNormal.z);
-            } else {
-              _push.y = 0;
+              if (sideSign < 0 || _push.lengthSq() < 1e-6) {
+                _push.set(_triNormal.x, 0, _triNormal.z);
+              } else {
+                _push.y = 0;
+              }
+              const pLen = _push.length();
+              if (pLen > 1e-5) {
+                _push.divideScalar(pLen);
+              } else {
+                return false;
+              }
+
+              position.x += _push.x * Math.min(depth, radius * 1.45);
+              position.z += _push.z * Math.min(depth, radius * 1.45);
+
+              _capsuleLine.start.x = position.x; _capsuleLine.start.z = position.z;
+              _capsuleLine.end.x = position.x;   _capsuleLine.end.z = position.z;
+              _capsuleBox.min.x = position.x - radius; _capsuleBox.min.z = position.z - radius;
+              _capsuleBox.max.x = position.x + radius; _capsuleBox.max.z = position.z + radius;
+              passContacts++;
+              totalContacts++;
             }
-            const pLen = _push.length();
-            if (pLen > 1e-5) {
-              _push.divideScalar(pLen);
-            } else {
-              return false;
-            }
-
-            position.x += _push.x * Math.min(depth, radius * 1.45);
-            position.z += _push.z * Math.min(depth, radius * 1.45);
-
-            // Sync capsule & AABB immediately for clean corner sliding!
-            _capsuleLine.start.x = position.x; _capsuleLine.start.z = position.z;
-            _capsuleLine.end.x = position.x;   _capsuleLine.end.z = position.z;
-            _capsuleBox.min.x = position.x - radius; _capsuleBox.min.z = position.z - radius;
-            _capsuleBox.max.x = position.x + radius; _capsuleBox.max.z = position.z + radius;
-            totalContacts++;
-          }
-          return false;
-        },
-      });
+            return false;
+          },
+        });
+        if (passContacts === 0) break;
+      }
     }
 
     // 2. Dynamic colliders (e.g., locked secret fortress walls)

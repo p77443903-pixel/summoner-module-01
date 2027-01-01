@@ -136,7 +136,7 @@ export class AshenAndDemonBuilder {
 
     this._addSupplyCache('ashen_supply', 188, 12, 130, 'Contested Supply Cache');
 
-    [[224, -18], [224, 4], [224, 24]].forEach(([sx, sz], idx) => {
+    [[224, -18], [224, 11], [224, 24]].forEach(([sx, sz], idx) => {
       const sy = getTerrainHeight(sx, sz);
       const stone = new THREE.Mesh(
         new THREE.OctahedronGeometry(1.8, 0).scale(0.75, 2.2, 0.75),
@@ -198,11 +198,25 @@ export class AshenAndDemonBuilder {
     deck.receiveShadow = true;
     this.group.add(deck);
 
-    // Bridge side parapets & spiked fire braziers
+    // Smooth beveled approach ramps matching analytic getBridgeFloorY (X: 218.5..224.5 and 271.5..277.5)
+    const westRamp = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.2, 14), this.demonAssets.basalt);
+    westRamp.position.set(221.8, 4.95, 0);
+    westRamp.rotation.z = 0.22;
+    westRamp.receiveShadow = true;
+    this.group.add(westRamp);
+
+    const eastRamp = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.2, 14), this.demonAssets.basalt);
+    eastRamp.position.set(274.2, 5.15, 0);
+    eastRamp.rotation.z = -0.14;
+    eastRamp.receiveShadow = true;
+    this.group.add(eastRamp);
+
+    // Bridge side parapets & spiked fire braziers (solid colliders prevent slipping into chasm!)
     for (const s of [-1, 1]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(46, 1.6, 1.1), this.demonAssets.veinedBasalt);
-      curb.position.set(WORLD_LANDMARKS.chasmCenterX, 6.7, s * 6.8);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(46, 3.2, 1.3), this.demonAssets.veinedBasalt);
+      curb.position.set(WORLD_LANDMARKS.chasmCenterX, 7.2, s * 6.9);
       this.group.add(curb);
+      this.colliders.push(curb);
       for (const bx of [234, 248, 262]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 3.6, 6), this.demonAssets.basalt);
         post.position.set(bx, 7.6, s * 6.8);
@@ -391,9 +405,9 @@ export class AshenAndDemonBuilder {
     // Zone B: Infernal Wastes — wide braided molten lava plains & fissure rivers
     const magmaSpecs = [
       [312, 28, 42, 7.5, 0.25],
-      [320, -24, 38, 6.8, -0.38],
-      [304, 4, 22, 6.2, 0.55],
-      [326, 2, 20, 5.5, -0.42],
+      [320, -26, 38, 6.8, -0.38],
+      [304, -18, 22, 6.0, 0.35],
+      [324, 18, 20, 5.5, -0.32],
       [294, -46, 32, 6.0, 0.18],
     ];
     for (const [fx, fz, w, h, ry] of magmaSpecs) {
@@ -542,6 +556,19 @@ export class AshenAndDemonBuilder {
       fort.add(horn);
     }
 
+    // Crimson runic Fortress Gate Seal (blocks entry until outside Demon Army is defeated!)
+    this.fortressGateSeal = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 26),
+      new THREE.MeshBasicMaterial({
+        color: 0xdc2626, transparent: true, opacity: 0.3,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+      })
+    );
+    this.fortressGateSeal.position.set(-6.2, 12.5, 0);
+    this.fortressGateSeal.rotation.y = Math.PI / 2;
+    this.fortressGateSeal.renderOrder = 3;
+    fort.add(this.fortressGateSeal);
+
     // Cascading molten lava waterfalls pouring off the Fortress ramparts into the Infernal Wastes!
     for (const wz of [-24, 24, -40, 40]) {
       const lwf = new THREE.Mesh(
@@ -603,7 +630,7 @@ export class AshenAndDemonBuilder {
     this.group.add(fort);
   }
 
-  update(dt, elapsedSec, worldState) {
+  update(dt, elapsedSec, worldState, fortressSealed = false) {
     this.timeUniform.value = elapsedSec;
     if (this.watchtowerBeacon) {
       this.watchtowerBeacon.rotation.y += dt * 1.4;
@@ -617,6 +644,12 @@ export class AshenAndDemonBuilder {
       if (w.alive) w.mesh.rotation.y += dt * 1.2;
     }
     if (this.bridgeSeal) this.bridgeSeal.visible = !worldState.demonBridgeOpen;
+    if (this.fortressGateSeal) {
+      this.fortressGateSeal.visible = fortressSealed;
+      if (fortressSealed) {
+        this.fortressGateSeal.material.opacity = 0.24 + Math.sin(elapsedSec * 2.8) * 0.08;
+      }
+    }
     if (this.eclipseHalo) this.eclipseHalo.rotation.x += dt * 0.06;
 
     // Circling winged dragons overhead

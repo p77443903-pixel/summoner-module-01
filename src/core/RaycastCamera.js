@@ -46,6 +46,10 @@ export class RaycastCamera {
     this.raycaster = new THREE.Raycaster();
     this.raycaster.firstHitOnly = true; // Accelerated by three-mesh-bvh!
 
+    // Smooth third-person mobile RPG orbit speeds (no jerky whips!)
+    this.controls.azimuthRotateSpeed = 0.72;
+    this.controls.polarRotateSpeed = 0.62;
+    this.controls.dollySpeed = 0.85;
     this._wasBlocked = false;
     this.trauma = 0;
     this._shakeTime = 0;
@@ -111,22 +115,27 @@ export class RaycastCamera {
     const azim = this.controls.azimuthAngle;
     const isAirborne = !!(opts && opts.isAirborne);
 
+    // Respect user pinch/wheel zoom while camera is unobstructed!
+    if (!this._wasBlocked && Math.abs(this._smoothedDist - this._desiredDistance) < 0.12) {
+      this._desiredDistance = THREE.MathUtils.clamp(this.controls.distance, cfg.minDistance, cfg.maxDistance);
+      this._smoothedDist = this._desiredDistance;
+    }
+
     // Anti-bob vertical damping: smooth out stair steps & micro hop jitter
     if (!this._targetYInitialized) {
       this._smoothedTargetY = this.target.y;
       this._targetYInitialized = true;
     } else {
       const yDiff = Math.abs(this.target.y - this._smoothedTargetY);
-      // Snap on teleports, damp smoothly on normal stairs/slopes, slower while airborne
       if (yDiff > 8.0) {
         this._smoothedTargetY = this.target.y;
       } else {
-        const yRate = isAirborne ? 4.5 : (yDiff < 0.25 ? 7.0 : 12.0);
+        const yRate = isAirborne ? 5.0 : (yDiff < 0.25 ? 8.0 : 14.0);
         this._smoothedTargetY += (this.target.y - this._smoothedTargetY) * (1 - Math.exp(-yRate * clampedDt));
       }
     }
 
-    // Over-the-shoulder BGMI framing
+    // Over-the-shoulder framing
     this._right.set(Math.cos(azim), 0, -Math.sin(azim));
     this._focusPoint.set(
       this.target.x + this._right.x * cfg.shoulderOffsetX,
@@ -136,7 +145,8 @@ export class RaycastCamera {
 
     this.controls.moveTo(this._focusPoint.x, this._focusPoint.y, this._focusPoint.z, false);
 
-    // Zero-alloc BVH spring-arm raycast wall/pillar pull-in with smooth recovery
+    // Zero-alloc 5-ray BVH spring-arm whisker pull-in with smooth recovery
+    const prevBlocked = this._wasBlocked;
     this._wasBlocked = false;
     this._rayDir.subVectors(this.camera.position, this._focusPoint);
     const rawDist = this._rayDir.length();
@@ -174,10 +184,13 @@ export class RaycastCamera {
       }
     }
 
-    // Pull in rapidly when occluded; recover smoothly once clear
-    const armRate = desiredArm < this._smoothedDist ? 24.0 : 5.5;
-    this._smoothedDist += (desiredArm - this._smoothedDist) * (1 - Math.exp(-armRate * clampedDt));
-    this.controls.dollyTo(this._smoothedDist, false);
+    // Only override dollyTo when blocked or smoothly recovering from a wall!
+    const armDiff = Math.abs(desiredArm - this._smoothedDist);
+    if (this._wasBlocked || prevBlocked || armDiff > 0.12) {
+      const armRate = desiredArm < this._smoothedDist ? 24.0 : 6.0;
+      this._smoothedDist += (desiredArm - this._smoothedDist) * (1 - Math.exp(-armRate * clampedDt));
+      this.controls.dollyTo(this._smoothedDist, false);
+    }
     this.controls.update(clampedDt);
 
     // Conditional ground-clearance clamp: maintain >= 1.2u above valid ground when grounded

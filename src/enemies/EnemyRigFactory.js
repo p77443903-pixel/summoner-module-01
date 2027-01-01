@@ -46,6 +46,9 @@ function getEnemyMaterials(mat) {
     darkCloth: new THREE.MeshStandardMaterial({ color: 0x1a0e29, roughness: 0.86, side: THREE.DoubleSide }),
     shadowCloth: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide }),
     crimsonCloth: new THREE.MeshStandardMaterial({ color: 0x54131c, roughness: 0.88, side: THREE.DoubleSide }),
+    matteObsidian: new THREE.MeshStandardMaterial({ color: 0x18131f, roughness: 0.44, metalness: 0.62 }),
+    hotIris: new THREE.MeshStandardMaterial({ color: 0xfff7ed, emissive: 0xffc861, emissiveIntensity: 2.5, roughness: 0.2, toneMapped: false }),
+    ivoryFang: new THREE.MeshStandardMaterial({ color: 0xdfd2be, roughness: 0.48 }),
   };
   return _cachedEnemyMats;
 }
@@ -180,8 +183,14 @@ export function buildEnemyRig(typeId, materialLib, charMat) {
       spine.position.set(0, 1.44, i * 0.3); body.add(spine);
     }
     const head = new THREE.Group(); head.position.set(0, 1.05, 0.98); body.add(head); refs.head = head;
-    head.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), mat.obsidianMagma));
-    head.add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.32), em.crimsonGlow).translateY(-0.14).translateZ(0.24));
+    head.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.4, 0).scale(0.95, 0.78, 1.1), em.matteObsidian));
+    head.add(new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.72, 5).rotateX(Math.PI * 0.52), em.matteObsidian).translateZ(0.42));
+    head.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.34), em.crimsonGlow).translateY(-0.14).translateZ(0.3));
+    for (const s of [-1, 1]) {
+      head.add(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.048, 0.04), em.crimsonGlow).translateX(s * 0.18).translateY(0.1).translateZ(0.26).rotateZ(s * -0.32));
+      head.add(new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.2, 4).rotateX(Math.PI), em.ivoryFang).translateX(s * 0.14).translateY(-0.1).translateZ(0.48));
+      head.add(new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.56, 4).rotateX(-0.7), em.crimsonGlow).translateX(s * 0.24).translateY(0.26).translateZ(-0.08));
+    }
     for (const s of [-1, 1]) {
       const fLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.1, 0.84, 6), mat.obsidianMagma);
       fLeg.position.set(s * 0.38, 0.42, 0.52); body.add(fLeg);
@@ -222,10 +231,14 @@ export function buildEnemyRig(typeId, materialLib, charMat) {
     ], 10).rotateX(Math.PI / 2), mat.obsidianMagma);
     torso.position.y = 1.28; body.add(torso);
     const head = new THREE.Group(); head.position.set(0, 1.56, 1.38); body.add(head); refs.head = head;
-    head.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.58, 0), mat.obsidianMagma));
+    head.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.54, 0).scale(0.96, 0.82, 1.1), em.matteObsidian));
+    head.add(new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.92, 5).rotateX(Math.PI * 0.52), em.matteObsidian).translateZ(0.52));
+    head.add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.42), em.crimsonGlow).translateY(-0.18).translateZ(0.36));
     for (const s of [-1, 1]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.98, 5), em.crimsonGlow);
-      horn.position.set(s * 0.4, 0.42, -0.1); horn.rotation.z = s * -0.42; head.add(horn);
+      head.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.05), em.hotIris).translateX(s * 0.24).translateY(0.14).translateZ(0.34).rotateZ(s * -0.34));
+      head.add(new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.26, 4).rotateX(Math.PI), em.ivoryFang).translateX(s * 0.18).translateY(-0.12).translateZ(0.62));
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.18, 5), em.crimsonGlow);
+      horn.position.set(s * 0.4, 0.46, -0.14); horn.rotation.z = s * -0.46; horn.rotation.x = -0.38; head.add(horn);
       const fLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.16, 1.12, 7), mat.obsidianMagma);
       fLeg.position.set(s * 0.54, 0.56, 0.74); body.add(fLeg);
       const bLeg = fLeg.clone(); bLeg.position.z = -0.78; body.add(bLeg);
@@ -282,17 +295,28 @@ function buildArticulatedHumanoid(body, plateMat, trimMat, glowMat, capeMat, sca
   const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), glowMat);
   core.position.set(0, 0.35, 0.24); hips.add(core);
 
-  // Sculpted horned helm
+  // Sculpted angular horned skull-helm with brow visor, twin glowing eyes & jaw plate
   const head = new THREE.Group();
   head.position.y = 0.72;
   hips.add(head);
   refs.head = head;
-  head.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.155, 0), plateMat));
-  head.add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.05), glowMat).translateZ(0.14).translateY(0.02));
+  head.add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.155, 0).scale(0.94, 1.1, 0.96), plateMat));
+  head.add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.085, 0.09), trimMat).translateY(-0.085).translateZ(0.11));
+  head.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.06), trimMat).translateY(0.0).translateZ(0.15));
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.028, 0.032), glowMat);
+    eye.position.set(s * 0.062, 0.026, 0.145);
+    eye.rotation.z = s * -0.34;
+    head.add(eye);
+    head.add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.024, 0.04), trimMat).translateX(s * 0.064).translateY(0.056).translateZ(0.146).rotateZ(s * -0.34));
+  }
   if (horned) {
+    head.add(new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.2, 4), trimMat).translateY(0.19).translateZ(0.08).rotateX(0.32));
     for (const s of [-1, 1]) {
-      const h = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.34, 4), trimMat);
-      h.position.set(s * 0.13, 0.18, -0.02); h.rotation.z = s * -0.5; head.add(h);
+      const h = new THREE.Mesh(new THREE.ConeGeometry(0.046, 0.36, 5), trimMat);
+      h.position.set(s * 0.13, 0.19, -0.02); h.rotation.z = s * -0.52; h.rotation.x = -0.22; head.add(h);
+      const h2 = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.2, 4), glowMat);
+      h2.position.set(s * 0.22, 0.26, -0.06); h2.rotation.z = s * -0.78; head.add(h2);
     }
   }
 
@@ -338,8 +362,12 @@ function buildLayeredCaster(body, robeMat, trimMat, glowMat, scale, refs) {
   const mantle = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.075, 6, 14).rotateX(Math.PI / 2), trimMat);
   mantle.position.y = 1.38; g.add(mantle);
   const head = new THREE.Group(); head.position.y = 1.72; g.add(head); refs.head = head;
-  head.add(new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.42, 8), robeMat));
-  head.add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.05), glowMat).translateY(-0.04).translateZ(0.14));
+  head.add(new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.46, 8), robeMat));
+  head.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.1), trimMat).translateY(-0.08).translateZ(0.08));
+  for (const s of [-1, 1]) {
+    head.add(new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.026, 0.03), glowMat).translateX(s * 0.058).translateY(-0.04).translateZ(0.145).rotateZ(s * -0.32));
+  }
+  head.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), glowMat).translateY(0.06).translateZ(0.16));
   const armR = new THREE.Group(); armR.position.set(0.36, 1.3, 0); g.add(armR);
   const armL = new THREE.Group(); armL.position.set(-0.36, 1.3, 0); g.add(armL);
   refs.armR = armR; refs.armL = armL;

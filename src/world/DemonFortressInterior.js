@@ -385,7 +385,7 @@ export class DemonFortressInterior {
     this._addGothicBrazier(231, -9, 'sapphire', true);
     this._addGothicBrazier(231, 9, 'sapphire', false);
 
-    // Subtle ground sigil seal (replaces ugly bright flat floating ring!)
+    // Subtle ground sigil seal + towering crimson barrier wall blocking Demon King until 3 Lords + Elites fall!
     const sigil = new THREE.Mesh(
       new THREE.RingGeometry(3.8, 4.25, 32).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.36, side: THREE.DoubleSide, depthWrite: false })
@@ -393,6 +393,17 @@ export class DemonFortressInterior {
     sigil.position.set(230, this.floorY + 0.08, 0);
     this.group.add(sigil);
     this.throneBarrier = sigil;
+
+    this.throneGateSeal = new THREE.Mesh(
+      new THREE.PlaneGeometry(44, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xdc2626, transparent: true, opacity: 0.28,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+      })
+    );
+    this.throneGateSeal.rotation.y = Math.PI / 2;
+    this.throneGateSeal.position.set(228, this.floorY + 10.0, 0);
+    this.group.add(this.throneGateSeal);
 
     if (this.quarksVfx) {
       this.quarksVfx.addDemonEmbers(new THREE.Vector3(250 + this.xOffset, this.floorY + 4.5, 0), 22, 16);
@@ -421,13 +432,20 @@ export class DemonFortressInterior {
     return true;
   }
 
-  update(dt, elapsedSec) {
+  update(dt, elapsedSec, throneSealed = true) {
     if (this.vaultGem) {
       this.vaultGem.rotation.y += dt * 1.6;
       this.vaultGem.position.y = this.floorY + 1.85 + Math.sin(elapsedSec * 2.5) * 0.18;
     }
     if (this.throneBarrier) {
-      this.throneBarrier.rotation.z += dt * 0.45;
+      this.throneBarrier.visible = throneSealed;
+      if (throneSealed) this.throneBarrier.rotation.z += dt * 0.45;
+    }
+    if (this.throneGateSeal) {
+      this.throneGateSeal.visible = throneSealed;
+      if (throneSealed) {
+        this.throneGateSeal.material.opacity = 0.24 + Math.sin(elapsedSec * 3.1) * 0.08;
+      }
     }
     if (this.ritualRing) {
       this.ritualRing.rotation.z -= dt * 0.5;

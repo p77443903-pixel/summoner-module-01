@@ -66,6 +66,40 @@ export const WORLD_LANDMARKS = {
 };
 
 /**
+ * Analytic elevated bridge deck height (single source of truth for player & AI!).
+ * Returns bridge top Y if (x, z) sits over either bridge deck, or -Infinity otherwise.
+ */
+export function getBridgeFloorY(x, z) {
+  // Main Chained Obsidian Bridge (deck center X=248, size 46x14, Y=5.2 -> topY=6.1)
+  if (z >= -7.4 && z <= 7.4) {
+    if (x >= 224.5 && x <= 271.5) return 6.1;
+    // Smooth west approach ramp (X: 218.5 -> 224.5)
+    if (x >= 218.5 && x < 224.5) {
+      const t = THREE.MathUtils.smoothstep(x, 218.5, 224.5);
+      return THREE.MathUtils.lerp(getTerrainHeight(218.5, z), 6.1, t);
+    }
+    // Smooth east exit ramp (X: 271.5 -> 277.5)
+    if (x > 271.5 && x <= 277.5) {
+      const t = THREE.MathUtils.smoothstep(x, 271.5, 277.5);
+      return THREE.MathUtils.lerp(6.1, getTerrainHeight(277.5, z), t);
+    }
+  }
+  // Southern Canyon Flank Bridge (center X=248, Z=126, size 44x10, Y=5.2 -> topY=5.9)
+  if (z >= 120.5 && z <= 131.5) {
+    if (x >= 225.5 && x <= 270.5) return 5.9;
+    if (x >= 219.5 && x < 225.5) {
+      const t = THREE.MathUtils.smoothstep(x, 219.5, 225.5);
+      return THREE.MathUtils.lerp(getTerrainHeight(219.5, z), 5.9, t);
+    }
+    if (x > 270.5 && x <= 276.5) {
+      const t = THREE.MathUtils.smoothstep(x, 270.5, 276.5);
+      return THREE.MathUtils.lerp(5.9, getTerrainHeight(276.5, z), t);
+    }
+  }
+  return -Infinity;
+}
+
+/**
  * Continuous heightmap sampler for 1000 x 1000 Gold Arena
  */
 export function getTerrainHeight(x, z) {
@@ -151,6 +185,31 @@ export function getTerrainHeight(x, z) {
     // Far eastern volcanic cliffs
     if (x > 460) {
       h += THREE.MathUtils.smoothstep(x, 460, 500) * 85.0;
+    }
+  }
+
+  // Keep BOTH Demon Bridge approaches & landing corridors completely clear of terrain ridges!
+  if (x >= 216 && x <= 296) {
+    // Main Chained Obsidian Bridge corridor (Z near 0)
+    const dzMain = Math.abs(z);
+    if (dzMain < 22) {
+      const zBlend = THREE.MathUtils.smoothstep(dzMain, 8.5, 22);
+      const xBlend = x < 272 ? 0.0 : THREE.MathUtils.smoothstep(x, 272, 296);
+      const targetY = x <= 268 ? -16.0 : 6.0;
+      const corridorBlend = Math.max(zBlend, xBlend);
+      if (x <= 268) {
+        if (x >= 232) h = Math.min(h, THREE.MathUtils.lerp(targetY, h, zBlend));
+      } else {
+        const lipY = THREE.MathUtils.lerp(-16.0, 6.0, THREE.MathUtils.smoothstep(x, 268, 273));
+        h = THREE.MathUtils.lerp(lipY, h, corridorBlend);
+      }
+    }
+    // South Canyon Flank Bridge landing (Z near 126)
+    const dzFlank = Math.abs(z - 126);
+    if (dzFlank < 18 && x >= 260) {
+      const zBlend = THREE.MathUtils.smoothstep(dzFlank, 6.5, 18);
+      const xBlend = THREE.MathUtils.smoothstep(x, 272, 296);
+      h = THREE.MathUtils.lerp(5.85, h, Math.max(zBlend, xBlend));
     }
   }
 

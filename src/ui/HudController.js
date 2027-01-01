@@ -142,7 +142,7 @@ export class HudController {
       setTimeout(() => el.classList.remove('pulse'), 160);
     };
 
-    document.getElementById('btn-atk')?.addEventListener('click', () => {
+    document.getElementById('btn-atk')?.addEventListener('pointerdown', () => {
       pulse('btn-atk');
       this.energy = Math.min(100, this.energy + 6);
       this._syncBars();
@@ -171,7 +171,7 @@ export class HudController {
       this.callbacks.onSwapWeapon?.(this.activeWeapon);
     });
 
-    document.getElementById('btn-def')?.addEventListener('click', () => {
+    document.getElementById('btn-def')?.addEventListener('pointerdown', () => {
       pulse('btn-def');
       this.showToast('HEXAGONAL SAPPHIRE WARD ACTIVE');
       this.callbacks.onDefence?.();

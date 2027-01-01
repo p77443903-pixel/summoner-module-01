@@ -1,3 +1,4 @@
+import { FireField } from './AmbientFX.js';
 import * as THREE from 'three';
 import {
   BatchedRenderer,
@@ -42,6 +43,7 @@ function createSoftGlowTexture(innerRgba, outerRgba) {
 
 export class QuarksVFXSystem {
   constructor(scene) {
+    this.fireField = new FireField(scene);
     this.scene = scene;
     this.batchRenderer = new BatchedRenderer();
     this.scene.add(this.batchRenderer);
@@ -140,6 +142,7 @@ export class QuarksVFXSystem {
    * Continuous royal brazier flame emitter (gold or sapphire) batched on GPU
    */
   addBrazierFlame(pos, colorType = 'gold', scale = 1.0) {
+    this.fireField.add(pos, colorType === 'sapphire', scale);
     const isSapphire = colorType === 'sapphire';
     const ps = new ParticleSystem({
       duration: 2.0,

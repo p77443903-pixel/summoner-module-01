@@ -44,6 +44,9 @@ export class GodAnimationController {
     this.hitStopTimer = 0;
 
     this.attackImpulse = 0;
+    this.lookPitch = 0;
+    this.bank = 0;
+    this._weapon = rig.activeWeapon;
     this._muzzleWorld = new THREE.Vector3();
     this._dir = new THREE.Vector3();
   }
@@ -213,8 +216,10 @@ export class GodAnimationController {
 
     if (this.state === 'idle') {
       const breath = Math.sin(elapsedSec * 2.1);
-      hipsY = 1.02 + breath * 0.014;
-      chestX = breath * 0.028;
+      hipsY = 0.995 + breath * 0.014;
+      chestX = Math.sin(elapsedSec * Math.PI * 2 * 0.35) * 0.03;
+      // Athletic ready stance: soft knees, staggered feet
+      rHipX = -0.16; lHipX = -0.06; rKneeX = 0.27; lKneeX = 0.14;
       if (this.rig.activeWeapon === 'sword') {
         rShX = -0.22 + breath * 0.03;
         rShZ = -0.28;
@@ -323,9 +328,18 @@ export class GodAnimationController {
       spineX = -0.05;
     }
 
+    // Head and upper chest follow the camera when looking up
+    const look = THREE.MathUtils.clamp(this.lookPitch + 0.12, 0, 0.7);
+    chestX -= Math.min(0.26, look * 0.4);
+    if (this.rig.activeWeapon !== this._weapon) {
+      this._weapon = this.rig.activeWeapon;
+      this.vfx.spawnShockwaveRing(this.rig.root.position, 0x60a5fa, 2.2);
+    }
+
     b.hips.position.y += (hipsY - b.hips.position.y) * alpha;
-    this._lerpBone(b.spine, spineX, spineY, 0, alpha);
+    this._lerpBone(b.spine, spineX, spineY, -this.bank, alpha);
     this._lerpBone(b.chest, chestX, chestY, 0, alpha);
+    this._lerpBone(b.head, -look, 0, 0, alpha * 0.7);
     this._lerpBone(b.rightShoulder, rShX, rShY, rShZ, alpha);
     this._lerpBone(b.leftShoulder, lShX, lShY, lShZ, alpha);
     this._lerpBone(b.rightElbow, rElX, 0, 0, alpha);

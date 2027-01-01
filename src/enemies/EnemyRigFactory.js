@@ -1,3 +1,4 @@
+import { makeRimFlashMaterial } from '../graphics/RimFlash.js';
 import * as THREE from 'three';
 
 /**
@@ -253,9 +254,7 @@ export function buildEnemyRig(typeId, materialLib, charMat) {
       o.receiveShadow = true;
       let flashMat = o.material;
       if (o.material && o.material.isMeshStandardMaterial) {
-        flashMat = o.material.clone();
-        flashMat.emissive = new THREE.Color(0xffb866);
-        flashMat.emissiveIntensity = 0.55;
+        flashMat = makeRimFlashMaterial(o.material, 0xffb866);
       }
       refs.origMats.push({ mesh: o, mat: o.material, flashMat });
     }

@@ -271,6 +271,7 @@ export class DivineCovenantSystem {
       geo.setIndex(indices);
       const mesh = new THREE.Mesh(geo, this.tetherMat);
       mesh.frustumCulled = false;
+      mesh.visible = false;
       this.scene.add(mesh);
       this.tethers.push({ mesh, geo, positions, ally: this.allies[i] });
     }
@@ -438,6 +439,8 @@ export class DivineCovenantSystem {
       mid.addVectors(capCore, allyCore).multiplyScalar(0.5);
       mid.y += 0.45 + Math.sin(elapsedSec * 2.8 + i) * 0.14;
       const tEntry = this.tethers[i];
+      // Locked rule: tethers stay hidden until SHARE / heal / link is activated.
+      tEntry.mesh.visible = this.linkFlare > 0.02;
       const arr = tEntry.positions;
       const segs = this._tetherSegs;
       const halfW = 0.048 + this.linkFlare * 0.032;

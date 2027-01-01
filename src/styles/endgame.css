@@ -194,3 +194,19 @@
   font-size: 12px;
   color: var(--ivory);
 }
+
+/* Short landscape phones: keep the boss bar clear of the settings gear and minimap */
+@media (max-height: 520px) {
+  .boss-hud-wrap { width: min(340px, calc(100vw - 512px)); min-width: 260px; }
+  .boss-hud-header strong { font-size: 11px; letter-spacing: 0.05em; }
+  .boss-hud-header span { font-size: 8px; letter-spacing: 0.04em; }
+}
+
+/* Boss name stays on one line; toasts drop below the boss bar while it is shown */
+.boss-hud-header { gap: 8px; }
+.boss-hud-header strong { white-space: nowrap; }
+.boss-hud-header span { text-align: right; line-height: 1.25; }
+body:has(.boss-hud-wrap:not(.hidden)) .hud-toast { top: 88px; }
+@media (max-height: 380px) {
+  .hud-toast { top: 88px; }
+}

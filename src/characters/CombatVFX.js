@@ -139,7 +139,7 @@ export class CombatVFX {
 
   spawnBootDust(origin) {
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xd9d2c4,
+      color: this.dustColor ?? 0xd9d2c4,
       transparent: true,
       opacity: 0.36,
       depthWrite: false,

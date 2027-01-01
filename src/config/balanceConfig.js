@@ -28,9 +28,9 @@ export const BALANCE_CONFIG = {
     maxDistance: 13.0,
     shoulderOffsetX: 0.65,
     heightOffset: 3.65,
-    minGroundClearance: 1.2,
-    minPitch: 0.16,   // ~9 deg — stays clear above ground
-    maxPitch: 0.62,   // ~35.5 deg — clear overview without flipping top-down
+    minGroundClearance: 0.6,
+    minPitch: -0.38,  // look up at sky, sun, clouds and tall bosses
+    maxPitch: 1.25,   // high tactical overview
     defaultPitch: 0.38, // ~21.8 deg horizon-framing over-the-shoulder
     defaultYaw: 0.48,
     springStiffness: 11.0,

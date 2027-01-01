@@ -9,7 +9,6 @@ import {
   ToneMappingMode,
   VignetteEffect,
 } from 'postprocessing';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ColorGradingDirector } from '../engine/ColorGradingDirector.ts';
@@ -189,31 +188,25 @@ export class EnginePipeline {
     const sunOff = this.targetBiome?.sunPos || this.currentBiome.sunPos || [55, 115, 45];
     this.keyLight.target.position.set(pos.x, pos.y, pos.z);
     this.keyLight.position.set(pos.x + sunOff[0], pos.y + sunOff[1], pos.z + sunOff[2]);
+    if (this.skyDome) {
+      this.skyDome.position.set(pos.x, 0, pos.z);
+    }
   }
 
   _setupSky() {
-    if (this.isMobile) {
-      const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(860, 18, 12),
-        this.materialLib.materials.skyDome
-      );
-      dome.name = 'Mobile_BiomeSkyDome';
-      this.scene.add(dome);
-      this.skyDome = dome;
-      return;
-    }
-    this.sky = new Sky();
-    this.sky.scale.setScalar(1800);
-    this.scene.add(this.sky);
-
-    this._sunVec = new THREE.Vector3();
-    const u = this.sky.material.uniforms;
-    u.turbidity.value = 5.5;
-    u.rayleigh.value = 1.4;
-    u.mieCoefficient.value = 0.004;
-    u.mieDirectionalG.value = 0.78;
-    this._sunVec.set(55, 115, 45).normalize();
-    u.sunPosition.value.copy(this._sunVec);
+    const radius = this.isMobile ? 860 : 960;
+    const widthSegs = this.isMobile ? 18 : 32;
+    const heightSegs = this.isMobile ? 12 : 20;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, widthSegs, heightSegs),
+      this.materialLib.materials.skyDome
+    );
+    dome.name = this.isMobile ? 'Mobile_BiomeSkyDome' : 'BiomeSkyDome';
+    dome.frustumCulled = false;
+    dome.renderOrder = -10;
+    this.scene.add(dome);
+    this.skyDome = dome;
+    this.materialLib.applyBiomeSky(this.currentBiome, 1.0);
   }
 
   _setupPostProcessing(width, height) {
@@ -336,20 +329,8 @@ export class EnginePipeline {
       this.renderer.toneMappingExposure += (targetExp - this.renderer.toneMappingExposure) * alpha;
     }
 
-    if (this.isMobile) {
+    if (this.skyDome) {
       this.materialLib.applyBiomeSky(t, alpha);
-    } else if (this.sky) {
-      const u = this.sky.material.uniforms;
-      const isDemon = t.id === 'demon_territory';
-      const isAshen = t.id === 'ashen_frontier';
-      const targetTurb = isDemon ? 12.0 : isAshen ? 8.5 : 5.5;
-      const targetRay = isDemon ? 3.2 : isAshen ? 2.1 : 1.4;
-      u.turbidity.value += (targetTurb - u.turbidity.value) * alpha;
-      u.rayleigh.value += (targetRay - u.rayleigh.value) * alpha;
-      const targetSun = this._vTmp.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
-      if (isDemon) targetSun.y = Math.max(0.08, targetSun.y * 0.35);
-      else if (isAshen) targetSun.y = Math.max(0.14, targetSun.y * 0.5);
-      u.sunPosition.value.lerp(targetSun, alpha).normalize();
     }
   }
 

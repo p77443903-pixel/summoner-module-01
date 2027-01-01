@@ -196,7 +196,6 @@ export class WorldHudPanels {
     this.skipRitualBtn.type = 'button';
     this.skipRitualBtn.id = 'skip-ritual-btn';
     this.skipRitualBtn.className = 'interact-pill hidden';
-    this.skipRitualBtn.style.bottom = '46px';
     this.skipRitualBtn.textContent = 'SKIP RITUAL ›';
     this.skipRitualBtn.addEventListener('click', () => this.callbacks.onSkipRitual?.());
     document.body.appendChild(this.skipRitualBtn);

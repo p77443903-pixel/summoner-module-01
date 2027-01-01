@@ -407,6 +407,7 @@ export class CombatManager {
       this.sfx.playBossRoar();
       this.callbacks.onHitJuice?.(true);
       this.callbacks.onBossPhaseShift?.(2);
+      this._escalateAura(b);
       this.callbacks.onToast?.('PHASE 2/4 · WRATH OF THE ABYSS — MOLTEN ARMOR IGNITED!');
       this._spawnEnemy('abyss_knight', 444, -6);
       this._spawnEnemy('soul_watcher', 446, 6);
@@ -417,6 +418,7 @@ export class CombatManager {
       this.fortress.shatterThrone();
       this.callbacks.onHitJuice?.(true);
       this.callbacks.onBossPhaseShift?.(3);
+      this._escalateAura(b);
       this.callbacks.onToast?.('PHASE 3/4 · THE FALLEN THRONE — ABYSSAL PILLARS!');
     }
     if (ratio <= th[3] && !b.phaseFlags.p4) {
@@ -430,8 +432,17 @@ export class CombatManager {
       this.sfx.playBossRoar();
       this.callbacks.onHitJuice?.(true);
       this.callbacks.onBossPhaseShift?.(4);
+      this._escalateAura(b);
       this.callbacks.onToast?.('PHASE 4/4 · TRUE DEMON FORM — FINAL COVENANT READY!');
     }
+  }
+
+  _escalateAura(b) {
+    const ring = b.refs.auraRing;
+    if (!ring) return;
+    ring.material.color.setHex([0xdc2626, 0xf97316, 0xa855f7, 0xff2d2d][b.phase - 1]);
+    ring.material.opacity = 0.42 + (b.phase - 1) * 0.16;
+    ring.scale.setScalar(1 + (b.phase - 1) * 0.18);
   }
 
   _killBoss(b) {
@@ -839,7 +850,7 @@ export class CombatManager {
         b.pos.x += bvx * dt;
         b.pos.z += bvz * dt;
         b.pos.y = this._groundY(b.pos.x, b.pos.z);
-        if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, b.id === 'abyssalDragon' ? 2.4 : 1.15, 3.2);
         clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       } else if (b.id === 'soulMatriarch' && dist < 8.5) {

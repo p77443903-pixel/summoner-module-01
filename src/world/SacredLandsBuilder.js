@@ -198,7 +198,7 @@ export class SacredLandsBuilder {
     );
     stand.position.set(x, y + 1.05, z);
     this.group.add(stand);
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.44, 0), this.mat.sapphireCore);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), this.mat.sapphireCore);
     gem.position.set(x, y + 2.38, z);
     this.group.add(gem);
     if (this.quarksVfx) {

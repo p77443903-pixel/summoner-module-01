@@ -226,14 +226,30 @@ export class BiomeAmbientParticles {
       this._seeds[i] = Math.random() * Math.PI * 2;
     }
 
+    const spriteCanvas = document.createElement('canvas');
+    spriteCanvas.width = 64;
+    spriteCanvas.height = 64;
+    const sctx = spriteCanvas.getContext('2d');
+    const grad = sctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+    grad.addColorStop(0.32, 'rgba(255,255,255,0.82)');
+    grad.addColorStop(0.68, 'rgba(255,255,255,0.22)');
+    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, 64, 64);
+    this._spriteTex = new THREE.CanvasTexture(spriteCanvas);
+
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this._pos, 3));
 
     this.material = new THREE.PointsMaterial({
       color: new THREE.Color('#8CE8FF'),
-      size: 0.16,
+      map: this._spriteTex,
+      size: 0.3,
+      sizeAttenuation: true,
+      alphaTest: 0.01,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.85,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });

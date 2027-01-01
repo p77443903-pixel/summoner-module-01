@@ -1,3 +1,5 @@
+import { carvedMaterial } from '../graphics/CarvedTextures.js';
+import { buildNpcFace, animateNpcFace } from '../characters/NpcFace.js';
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
@@ -160,7 +162,7 @@ export class GoldenKingdomBuilder {
       : new THREE.MeshStandardMaterial({
           color: 0xf97316, emissive: 0xf59e0b, emissiveIntensity: 1.65, toneMapped: false,
         });
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.46 * scale, 0), coalMat);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26 * scale, 0), coalMat);
     core.position.set(x, y + 2.35 * scale, z);
     this.group.add(core);
 
@@ -488,10 +490,26 @@ export class GoldenKingdomBuilder {
       this._queueBanner(cx + s * 10.5, cy + keepElevation + 21, cz - 45.2, 0, 1.15, 1.85);
     }
 
-    // Ornate Sovereign Throne seat behind King Aldric
-    const throne = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.4, 2.0), this.mat.burnishedGold);
-    throne.position.set(0, keepElevation + 2.2, -41.5);
-    throne.castShadow = true; dais.add(throne);
+    // Ornate carved Sovereign Throne seat behind King Aldric
+    const throneMat = carvedMaterial({ base: '#7a1f2b', accent: '#e0bd62', metalness: 0.4 });
+    const throne = new THREE.Group();
+    throne.position.set(0, keepElevation, -41.5);
+    const part = (w, h, d, x, y, z, m = throneMat) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      throne.add(mesh);
+    };
+    part(3.0, 1.2, 2.0, 0, 0.6, 0);
+    part(3.0, 3.6, 0.45, 0, 3.0, -0.8);
+    for (const s of [-1, 1]) {
+      part(0.45, 0.8, 2.0, s * 1.45, 1.6, 0);
+      part(0.36, 5.4, 0.36, s * 1.6, 2.7, -0.8, this.mat.burnishedGold);
+    }
+    const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), this.mat.sapphireCore);
+    jewel.position.set(0, 5.25, -0.75);
+    throne.add(jewel);
+    dais.add(throne);
     const cushion = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.8, 1.2), this.mat.marketClothBlue);
     cushion.position.set(0, keepElevation + 2.2, -40.8); dais.add(cushion);
 
@@ -869,6 +887,9 @@ export class GoldenKingdomBuilder {
       hips.add(buildRoyalDivineSword(this.mat, this.charMat).translateX(0.4).translateY(0.12).rotateX(Math.PI * 0.9));
     }
     hips.add(new THREE.Mesh(new THREE.SphereGeometry(0.128, 14, 10), this.charMat.skin).translateY(0.78));
+    const face = buildNpcFace(spec.id);
+    face.group.position.y = 0.78;
+    hips.add(face.group);
     if (spec.id !== 'seraphina') {
       hips.add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.14, 8, 1, true), this.mat.burnishedGold).translateY(0.92));
     }
@@ -881,7 +902,7 @@ export class GoldenKingdomBuilder {
     root.add(halo);
     root.add(createContactShadowBlob(0.75, 0.45));
     this.group.add(root);
-    this.npcs.push({ ...spec, root, hips, halo });
+    this.npcs.push({ ...spec, root, hips, halo, face, talk: 0 });
     this.interactables.push({
       id: `npc_${spec.id}`, type: 'npc', npcId: spec.id,
       label: spec.promptLabel, pos: new THREE.Vector3(spec.x, y, spec.z), radius: 8.0,
@@ -965,12 +986,81 @@ export class GoldenKingdomBuilder {
     }
   }
 
+  /** NPC heads turn to follow the player when close. */
+  trackPlayer(pos) {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (!n.face) continue;
+      const dx = pos.x - n.root.position.x;
+      const dz = pos.z - n.root.position.z;
+      let yaw = 0;
+      if (dx * dx + dz * dz < 196) {
+        yaw = Math.atan2(dx, dz) - n.root.rotation.y;
+        yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+        yaw = Math.max(-0.7, Math.min(0.7, yaw));
+      }
+      n.face.group.rotation.y += (yaw - n.face.group.rotation.y) * 0.12;
+    }
+  }
+
+  npcTalk(id, seconds = 3.5) {
+    const npc = this.npcs.find((n) => n.id === id);
+    if (npc) npc.talk = seconds;
+  }
+
+  // Queen's Sanctuary Heal: light pillar + expanding rings. Built once, then reused.
+  playHealFx(playerPosition) {
+    if (!this._healFx) {
+      const mat = (color) => new THREE.MeshBasicMaterial({
+        color, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      });
+      const pillarGeo = new THREE.CylinderGeometry(1.3, 1.3, 5, 24, 1, true).translate(0, 2.5, 0);
+      const ringGeo = new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2);
+      const queen = this.npcs.find((n) => n.id === 'elara');
+      if (!queen) return;
+      this._healFx = [queen.root.position, new THREE.Vector3()].map((anchor) => {
+        const group = new THREE.Group();
+        const pillar = new THREE.Mesh(pillarGeo, mat(0xfde68a));
+        const rings = [mat(0x34d399), mat(0xfbbf24), mat(0x34d399)].map((m) => new THREE.Mesh(ringGeo, m));
+        group.add(pillar, ...rings);
+        group.visible = false;
+        this.group.add(group);
+        return { group, pillar, rings, anchor };
+      });
+    }
+    this._healFx[1].anchor.copy(playerPosition);
+    for (const fx of this._healFx) fx.group.position.copy(fx.anchor);
+    this._healTime = 2.4;
+    this.npcTalk('elara');
+  }
+
+  _updateHealFx(dt) {
+    if (!this._healFx || !(this._healTime > 0)) return;
+    this._healTime -= dt;
+    const k = 1 - Math.max(0, this._healTime) / 2.4;
+    for (const { group, pillar, rings } of this._healFx) {
+      group.visible = this._healTime > 0;
+      pillar.material.opacity = 0.32 * Math.sin(Math.PI * k);
+      rings.forEach((ring, i) => {
+        const p = (k * 2 + i / 3) % 1;
+        ring.scale.setScalar(0.6 + p * 3.2);
+        ring.position.y = 0.25 + p * 1.6;
+        ring.material.opacity = (1 - p) * (1 - k * k);
+      });
+    }
+  }
+
   update(dt, elapsedSec) {
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       n.hips.position.y = 1.05 + Math.sin(elapsedSec * 1.8 + i) * 0.025;
       n.halo.rotation.z += dt * 0.45;
+      if (n.face) {
+        n.talk = Math.max(0, n.talk - dt);
+        animateNpcFace(n.face, elapsedSec, i, n.talk > 0);
+      }
     }
+    this._updateHealFx(dt);
 
     // Patrol Royal Guards cleanly along citadel routes
     for (const gd of this.guards) {

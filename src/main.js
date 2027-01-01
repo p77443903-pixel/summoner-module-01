@@ -6,6 +6,7 @@ import { PBRMaterialLibrary } from './graphics/PBRMaterialLibrary.js';
 import { createCharacterMaterials } from './graphics/CharacterMaterials.js';
 import { EnginePipeline } from './graphics/EnginePipeline.js';
 import { QuarksVFXSystem } from './graphics/QuarksVFXSystem.js';
+import { batchStaticScenery } from './graphics/StaticBatcher.js';
 import { PooledParticleDirector } from './engine/PooledParticleDirector.ts';
 import { CharacterPostureController } from './engine/CapeClothAndPosture.js';
 import { SwordTrailRibbon, CombatJuiceManager } from './engine/CombatJuiceVFX.js';
@@ -99,6 +100,7 @@ const staticWorldColliders = [
 ];
 const collisionWorld = new CollisionWorld(staticWorldColliders, fortress.dynamicColliders);
 fortress.onDynamicColliderRemoved = (mesh) => collisionWorld.removeDynamicCollider(mesh);
+const sceneryBatches = batchStaticScenery(engine.scene, [sacredLands, goldenKingdom, ashenDemon, fortress]);
 
 const getGroundY = (x, z) => {
   if (x >= 342) return fortress.floorY;
@@ -366,6 +368,7 @@ const worldHud = new WorldHudPanels(worldState, {
     hud.healFullSquad();
     covenant.shareHP();
     quarksVfx.spawnCovenantSparks(playerPos);
+    goldenKingdom.playHealFx(playerPos);
     engine.triggerDivineCovenantGlow(0.85);
     animCtrl.triggerSupport();
     sfx.playCovenantPulse('hp');
@@ -442,7 +445,10 @@ const triggerPrimaryAttack = () => {
 function handleInteract(item) {
   if (!item) return;
   if (item.type === 'ritual') startTempleRitualCinematic();
-  else if (item.type === 'npc') worldHud.openNpcModal(item.npcId);
+  else if (item.type === 'npc') {
+    goldenKingdom.npcTalk(item.npcId);
+    worldHud.openNpcModal(item.npcId);
+  }
   else if (item.type === 'forge') worldHud.openForgeModal();
   else if (item.type === 'guild') worldHud.openGuildAndCouncilModal();
   else if (item.type === 'watchtower') {
@@ -481,7 +487,8 @@ const hud = new HudController({
     if (lobbyPedestal) lobbyPedestal.visible = false;
     playerYaw = -Math.PI * 0.5;
     raycastCamera.setTarget(playerPos);
-    raycastCamera.setAngles(-Math.PI * 0.5, BALANCE_CONFIG.camera.defaultPitch, BALANCE_CONFIG.camera.defaultDistance, true);
+    // Snap (no transition): sweeping from the lobby angle passed through the temple doors
+    raycastCamera.setAngles(-Math.PI * 0.5, BALANCE_CONFIG.camera.defaultPitch, BALANCE_CONFIG.camera.defaultDistance, false);
     hud.syncWorldStatus(worldState);
     console.info(`[SUMMONER] Realism Engine live: ${selection.selectedCharacterId} -> ${selection.selectedArenaId}`);
   },
@@ -515,6 +522,25 @@ const hud = new HudController({
 });
 
 const keys = new Set();
+const _viewDir = new THREE.Vector3();
+const FOOT_DUST = { sacred_lands: 0x9fd8c0, golden_kingdom: 0xd9d2c4, ashen_frontier: 0x8a7d70, demon_territory: 0x6a4a45 };
+
+function doJump() {
+  if (gameEnded || inLobby || ritualCinematicActive) return;
+  physics.triggerJump();
+}
+function doDodge() {
+  if (gameEnded || inLobby || ritualCinematicActive) return;
+  const dir = new THREE.Vector3(Math.sin(playerYaw), 0, Math.cos(playerYaw));
+  if (physics.triggerDodgeRoll(dir)) {
+    quarksVfx.spawnSwordSparks(playerPos, false);
+    hud.showToast('DODGE ROLL');
+  }
+}
+// pointerdown (not click) so a second finger works while the joystick is held
+document.getElementById('btn-jump')?.addEventListener('pointerdown', (e) => { e.preventDefault(); doJump(); });
+document.getElementById('btn-dash')?.addEventListener('pointerdown', (e) => { e.preventDefault(); doDodge(); });
+
 let activeInteractable = null;
 const forwardVec = new THREE.Vector3();
 const rightVec = new THREE.Vector3();
@@ -526,13 +552,9 @@ window.addEventListener('keydown', (e) => {
   keys.add(k);
   if (inLobby) return;
   if (k === 'j') triggerPrimaryAttack();
-  else if (k === 'c' || k === 'r') {
-    const dir = new THREE.Vector3(Math.sin(playerYaw), 0, Math.cos(playerYaw));
-    if (physics.triggerDodgeRoll(dir)) {
-      quarksVfx.spawnSwordSparks(playerPos, false);
-      hud.showToast('DODGE ROLL');
-    }
-  } else if (k === 'k' || k === 'f') {
+  else if (k === 'c' || k === 'r') doDodge();
+  else if (k === 'x') doJump();
+  else if (k === 'k' || k === 'f') {
     if (activeInteractable && k === 'f') handleInteract(activeInteractable);
     else { animCtrl.triggerDefence(); hud.showToast('HEXAGONAL SAPPHIRE WARD ACTIVE'); }
   } else if (k === 'e') {
@@ -959,6 +981,16 @@ function animate(now) {
     }
     hero.update(dt);
   }
+  goldenKingdom.trackPlayer(playerPos);
+  vfx.dustColor = FOOT_DUST[worldState.currentRegion] ?? 0xd9d2c4;
+  engine.camera.getWorldDirection(_viewDir);
+  animCtrl.lookPitch = Math.asin(THREE.MathUtils.clamp(_viewDir.y, -1, 1));
+  animCtrl.bank = physRes.speed > 0.4 ? THREE.MathUtils.clamp(_turnBank, -0.2, 0.2) : 0;
+  if (_wasAirborne && !physRes.isAirborne) {
+    vfx.spawnShockwaveRing(playerPos, vfx.dustColor, 2.2);
+    for (let i = 0; i < 4; i++) vfx.spawnBootDust(playerPos);
+  }
+  _wasAirborne = physRes.isAirborne;
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
   engine.followShadowTarget(playerPos);
@@ -966,10 +998,8 @@ function animate(now) {
   raycastCamera.setTarget(playerPos);
   raycastCamera.update(dt, { isAirborne: physRes.isAirborne });
   if (camShakeTimer > 0) {
-    camShakeTimer = Math.max(0, camShakeTimer - dt);
-    const amp = camShakeTimer * 1.1;
-    engine.camera.position.x += (Math.random() - 0.5) * amp;
-    engine.camera.position.y += (Math.random() - 0.5) * amp * 0.7;
+    raycastCamera.addCameraTrauma(camShakeTimer * 3.2);
+    camShakeTimer = 0;
   }
 
   hud.update(dt);
@@ -1048,7 +1078,9 @@ window.__SUMMONER_STAGE__ = {
     cameraControls: !!raycastCamera.controls,
     meshwalk: !!physics.controller,
     customShaderMaterial: !!materialLib.csmTimeUniform,
-    threeSky: !!engine.sky,
+    threeSky: !!engine.skyDome,
+    skyDome: !!engine.skyDome,
+    sceneryBatches: sceneryBatches.length,
     threeWater: !!worldTerrain.grandSea,
   }),
 };

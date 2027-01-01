@@ -1,3 +1,4 @@
+import { makeRimFlashMaterial } from '../graphics/RimFlash.js';
 import * as THREE from 'three';
 
 /**
@@ -57,7 +58,7 @@ export function buildBossRig(bossId, materialLib) {
     color: 0x260919, emissive: 0x991b1b, emissiveIntensity: 0.65, side: THREE.DoubleSide, roughness: 0.72,
   });
   const violetWingMat = new THREE.MeshStandardMaterial({
-    color: 0x240b2b, emissive: 0xa21caf, emissiveIntensity: 0.78, side: THREE.DoubleSide, roughness: 0.7,
+    color: 0x1c0d16, emissive: 0x4a0d2e, emissiveIntensity: 0.35, side: THREE.DoubleSide, roughness: 0.7,
   });
   const tatteredCrimson = new THREE.MeshStandardMaterial({
     color: 0x561119, emissive: 0x3b080b, emissiveIntensity: 0.35, roughness: 0.86, side: THREE.DoubleSide,
@@ -207,7 +208,7 @@ export function buildBossRig(bossId, materialLib) {
     }
 
     // Articulated Multi-Segment Bat Wings
-    const wingGeo = createDragonWingGeo(5.8, 3.0);
+    const wingGeo = createDragonWingGeo(4.4, 2.5);
     for (const s of [-1, 1]) {
       const wPivot = new THREE.Group();
       wPivot.position.set(s * 0.95, 3.85, 0.2);
@@ -308,9 +309,7 @@ export function buildBossRig(bossId, materialLib) {
       o.receiveShadow = true;
       let flashMat = o.material;
       if (o.material && o.material.isMeshStandardMaterial) {
-        flashMat = o.material.clone();
-        flashMat.emissive = new THREE.Color(0xff9f45);
-        flashMat.emissiveIntensity = 0.48;
+        flashMat = makeRimFlashMaterial(o.material, 0xff9f45);
       }
       refs.origMats.push({ mesh: o, mat: o.material, flashMat });
     }

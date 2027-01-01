@@ -1,4 +1,6 @@
+import { carvedMaterial } from '../graphics/CarvedTextures.js';
 import * as THREE from 'three';
+import { createRisingBubbles } from '../graphics/AmbientFX.js';
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
 import { getProceduralPBRMaterial } from '../engine/ProceduralPBRFactory.js';
 
@@ -23,6 +25,7 @@ export class AshenAndDemonBuilder {
     this.colliders = [];
     this.wardStones = [];
     this.sporeVents = [];
+    this.timeUniform = { value: 0 };
     this.lavaZones = [];
     this.caches = [];
     this.interactables = [];
@@ -120,7 +123,10 @@ export class AshenAndDemonBuilder {
 
   _addSupplyCache(id, x, z, goldReward, label) {
     const y = getTerrainHeight(x, z);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 1.5), this.mat.darkBronze);
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 1.4, 1.5),
+      carvedMaterial({ base: '#4a3a2c', accent: '#7d746a', metalness: 0.35, roughness: 0.75 })
+    );
     box.position.set(x, y + 0.7, z); this.group.add(box);
     const glow = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), this.mat.goldTrim);
     glow.position.set(x, y + 2.1, z); this.group.add(glow);
@@ -186,6 +192,7 @@ export class AshenAndDemonBuilder {
       this.group.add(vent);
       this.sporeVents.push({ pos: new THREE.Vector3(vx, vy, vz), radius: 3.4 });
     }
+    this.group.add(createRisingBubbles(this.sporeVents.map((v) => v.pos), this.timeUniform));
 
     for (const [fx, fz, w, h, ry] of [[312, 28, 38, 5, 0.3], [320, -24, 34, 4.5, -0.45]]) {
       const fy = getTerrainHeight(fx, fz);
@@ -247,6 +254,7 @@ export class AshenAndDemonBuilder {
   }
 
   update(dt, elapsedSec, worldState) {
+    this.timeUniform.value = elapsedSec;
     if (this.watchtowerBeacon) {
       this.watchtowerBeacon.rotation.y += dt * 1.4;
       if (worldState.watchtowerClaimed && this.watchtowerBeacon.material !== this.mat.sapphireCore) {

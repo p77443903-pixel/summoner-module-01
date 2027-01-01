@@ -957,3 +957,14 @@ body {
     bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
+
+/* Jump / Dodge sit left of the combat arc */
+.btn-jump { right: 184px; bottom: 4px; width: 62px; height: 62px; }
+.btn-dash { right: 184px; bottom: 80px; width: 58px; height: 58px; }
+
+/* SHARE wheel moved off screen-centre so it no longer covers the GOD character */
+.covenant-radial {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + 270px);
+  transform: none;
+}

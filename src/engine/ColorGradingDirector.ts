@@ -230,47 +230,47 @@ function buildPreset(s: PresetSpec): GradingState {
 export const BIOME_PRESETS: Record<BiomeId, GradingState> = {
   /** Luminous Daylight — warm sun, sapphire sky fill, golden-teal haze. */
   sacredLands: buildPreset({
-    sunColor: 0xfff1d0, sunIntensity: 3.1, sunPos: [55, 115, 45],
+    sunColor: 0xfff6e5, sunIntensity: 3.1, sunPos: [55, 115, 45],
     hemiSky: 0x7ec8ff, hemiGround: 0x2a5c48, hemiIntensity: 1.1,
     rimColor: 0xfff1d0, rimIntensity: 0.0, rimPos: [0, 60, -60],
-    fogColor: 0x8fd5c6, fogDensity: 0.0036, fogNear: 55, fogFar: 190,
-    exposure: BASE_EXPOSURE, bloomIntensity: BLOOM_INTENSITY, bloomThreshold: BLOOM_THRESHOLD,
+    fogColor: 0xa8d8ea, fogDensity: 0.0036, fogNear: 55, fogFar: 190,
+    exposure: 1.12, bloomIntensity: BLOOM_INTENSITY, bloomThreshold: BLOOM_THRESHOLD,
     brightness: 0.03, contrast: 0.07, saturation: SATURATION_BASE,
     vignetteOffset: VIGNETTE_OFFSET, vignetteDarkness: VIGNETTE_DARKNESS,
   }),
 
   /** Royal Citadel Noon — crisp gold sun, bright sky bounce, ivory contrast. */
   goldenKingdom: buildPreset({
-    sunColor: 0xffe6b3, sunIntensity: 3.4, sunPos: [25, 130, 60],
+    sunColor: 0xffe3b3, sunIntensity: 3.4, sunPos: [25, 130, 60],
     hemiSky: 0xa8d5ff, hemiGround: 0xc4a47c, hemiIntensity: 1.0,
     rimColor: 0xffe6b3, rimIntensity: 0.15, rimPos: [-30, 70, -50],
-    fogColor: 0xe9dcc0, fogDensity: 0.0030, fogNear: 60, fogFar: 210,
-    exposure: 1.14, bloomIntensity: 0.60, bloomThreshold: 0.86,
+    fogColor: 0xe5d2b5, fogDensity: 0.0030, fogNear: 60, fogFar: 210,
+    exposure: 1.15, bloomIntensity: 0.60, bloomThreshold: 0.86,
     brightness: 0.025, contrast: 0.08, saturation: 0.12,
     vignetteOffset: 0.35, vignetteDarkness: 0.32,
   }),
 
   /** Twilight War Border — amber dusk key, slate shadows, readable dust haze. */
   ashenFrontier: buildPreset({
-    sunColor: 0xffb074, sunIntensity: 2.5, sunPos: [95, 38, 55],
+    sunColor: 0xd99b66, sunIntensity: 2.5, sunPos: [95, 38, 55],
     hemiSky: 0x6f7e94, hemiGround: 0x4d5b70, hemiIntensity: 0.85,
     rimColor: 0xffb074, rimIntensity: 0.3, rimPos: [80, 30, -60],
-    fogColor: 0x8f7a68, fogDensity: 0.0050, fogNear: 30, fogFar: 120,
-    exposure: 1.08, bloomIntensity: 0.60, bloomThreshold: 0.85,
+    fogColor: 0x594e47, fogDensity: 0.0050, fogNear: 30, fogFar: 120,
+    exposure: 0.98, bloomIntensity: 0.60, bloomThreshold: 0.85,
     // Extra shadow lift keeps walls/enemies 100% readable through the haze.
-    brightness: 0.035, contrast: 0.06, saturation: 0.10,
+    brightness: 0.035, contrast: 0.06, saturation: -0.18,
     vignetteOffset: 0.36, vignetteDarkness: 0.38,
   }),
 
   /** Volcanic Crimson Cinematography — charcoal fill, magma rim, crimson-gold. */
   demonFortress: buildPreset({
-    sunColor: 0xff6a3a, sunIntensity: 1.2, sunPos: [-75, 24, -55],
+    sunColor: 0xff6a33, sunIntensity: 1.2, sunPos: [-75, 24, -55],
     // Obsidian-charcoal ambient fill — deliberately NOT #000000 so fortress
     // pillars and bosses stay clearly visible.
     hemiSky: 0x3a2a31, hemiGround: 0x1e1519, hemiIntensity: 0.6,
     rimColor: 0xff4e1a, rimIntensity: 2.2, rimPos: [-55, 48, -85],
-    fogColor: 0x391419, fogDensity: 0.0058, fogNear: 22, fogFar: 95,
-    exposure: 1.06, bloomIntensity: 0.72, bloomThreshold: 0.82,
+    fogColor: 0x261114, fogDensity: 0.0058, fogNear: 22, fogFar: 95,
+    exposure: 1.05, bloomIntensity: 0.72, bloomThreshold: 0.82,
     brightness: 0.045, contrast: 0.10, saturation: 0.16,
     vignetteOffset: 0.34, vignetteDarkness: 0.42,
   }),

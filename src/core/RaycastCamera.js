@@ -42,7 +42,14 @@ export class RaycastCamera {
     this.raycaster.firstHitOnly = true; // Accelerated by three-mesh-bvh!
 
     this._wasBlocked = false;
+    this.trauma = 0;
+    this._shakeTime = 0;
     this.setAngles(cfg.defaultYaw, cfg.defaultPitch, cfg.defaultDistance);
+  }
+
+  /** Trauma-based micro shake: amplitude = trauma^2, decays linearly. */
+  addCameraTrauma(amount) {
+    this.trauma = Math.min(1, this.trauma + Math.max(0, amount));
   }
 
   setCollisionWorld(collisionWorld) {
@@ -168,8 +175,19 @@ export class RaycastCamera {
         this.camera.position.y < camGround + minClear
       ) {
         this.camera.position.y = camGround + minClear;
-        this.camera.lookAt(this._focusPoint);
+        // Looking up: keep the view direction so the sky stays in frame.
+        if (this.controls.polarAngle <= Math.PI * 0.5) this.camera.lookAt(this._focusPoint);
       }
+    }
+
+    if (this.trauma > 0) {
+      this._shakeTime = (this._shakeTime || 0) + clampedDt;
+      const s = this.trauma * this.trauma;
+      const t = this._shakeTime;
+      this.camera.position.x += Math.sin(t * 91.0) * 0.32 * s;
+      this.camera.position.y += Math.sin(t * 117.0 + 1.7) * 0.24 * s;
+      this.camera.rotateZ(Math.sin(t * 73.0) * 0.018 * s);
+      this.trauma = Math.max(0, this.trauma - clampedDt * 2.4);
     }
   }
 

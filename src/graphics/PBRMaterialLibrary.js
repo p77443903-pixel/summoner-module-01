@@ -1606,27 +1606,69 @@ export class PBRMaterialLibrary {
         uniform vec3 uSunDir;
         varying vec3 vDir;
 
-        float cloudNoise(vec2 p) {
-          return sin(p.x * 1.7 + uTime * 0.06) * cos(p.y * 1.3 - uTime * 0.04) * 0.5
-               + sin((p.x + p.y) * 2.9 + uTime * 0.09) * 0.25;
+        float hash2(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+            mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+
+        // Fast mobile-safe 2-octave billowing FBM cloud density
+        float cloudFbm(vec2 p) {
+          return vnoise(p) * 0.64 + vnoise(p * 2.13 + vec2(3.7, 1.9)) * 0.36;
+        }
+
+        // Henyey-Greenstein forward scattering phase for natural sun halo
+        float hgPhase(float cosTheta, float g) {
+          float g2 = g * g;
+          return (1.0 - g2) / max(0.05, pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5)) * 0.0796;
         }
 
         void main() {
-          float h = clamp(vDir.y, -0.25, 1.0);
+          vec3 dir = normalize(vDir);
+          vec3 sunD = normalize(uSunDir);
+          float h = clamp(dir.y, -0.25, 1.0);
+          float sunDot = max(dot(dir, sunD), 0.0);
+
+          // Multi-stop atmospheric zenith -> mid -> horizon gradient
           vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.34, h));
           col = mix(col, uZenith, smoothstep(0.28, 0.92, h));
 
-          // Subtle celestial cloud wisps
-          if (h > 0.02) {
-            vec2 cuv = vDir.xz / (h + 0.22) * 1.8;
-            float c = smoothstep(0.18, 0.65, cloudNoise(cuv));
-            col = mix(col, mix(uHorizon, vec3(1.0, 0.97, 0.9), 0.5), c * 0.22 * smoothstep(0.02, 0.28, h));
+          // Subtle twinkling twilight stars visible in dark biomes (Ashen/Demon)
+          float darkness = 1.0 - smoothstep(0.14, 0.38, dot(uZenith, vec3(0.2126, 0.7152, 0.0722)));
+          if (h > 0.08 && darkness > 0.05) {
+            vec2 sc = floor(dir.xz / max(h, 0.12) * 42.0);
+            float sh = hash2(sc);
+            float star = step(0.989, sh) * (0.65 + 0.35 * sin(uTime * 2.4 + sh * 62.8));
+            col += vec3(0.92, 0.95, 1.0) * star * darkness * smoothstep(0.08, 0.35, h) * 0.95;
           }
 
-          // Sun atmospheric halo
-          float sunDot = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
-          col += uGlow * pow(sunDot, 10.0) * 0.38;
-          col += vec3(1.0, 0.96, 0.88) * pow(sunDot, 180.0) * 1.25;
+          // Layered billowing FBM clouds with sun-facing silver lining & shaded base
+          if (h > 0.02) {
+            vec2 cuv = dir.xz / (h + 0.24) * 1.45 + vec2(uTime * 0.012, uTime * 0.004);
+            float baseC = cloudFbm(cuv);
+            float litC = cloudFbm(cuv + sunD.xz * 0.18);
+            float puff = smoothstep(0.46, 0.78, baseC);
+            float sunEdge = clamp((baseC - litC) * 2.8 + 0.5, 0.0, 1.0);
+            vec3 cloudShade = mix(uZenith * 0.78, uMid, 0.42);
+            vec3 cloudLit = mix(uHorizon, uGlow, 0.55) * (0.95 + hgPhase(sunDot, 0.58) * 1.15);
+            vec3 cloudCol = mix(cloudShade, cloudLit, sunEdge);
+            float fade = smoothstep(0.02, 0.22, h);
+            col = mix(col, cloudCol, puff * 0.58 * fade);
+          }
+
+          // Atmospheric solar scattering glow + crisp solar disc (v3 balanced)
+          col += uGlow * (pow(sunDot, 10.0) * 0.32 + hgPhase(sunDot, 0.72) * 0.22);
+          col += vec3(1.0, 0.96, 0.88) * pow(sunDot, 120.0) * 0.55;
+          col += uGlow * pow(sunDot, 700.0) * 0.9;
+          col = mix(col, vec3(1.0, 0.98, 0.9), smoothstep(0.99925, 0.99958, sunDot));
 
           // Subtle darker nadir ground bounce
           col = mix(col, uZenith * 0.38, smoothstep(0.02, -0.24, h));
@@ -1635,34 +1677,49 @@ export class PBRMaterialLibrary {
       `,
     });
 
-    // 5. Animated Magma Fissure River Shader (Demon Territory)
-    const magmaUniforms = {
-      uTime: { value: 0 },
-    };
+    // 5. Animated Domain-Warped Magma Fissure River Shader (Demon Territory)
+    const magmaUniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]);
     this.timeUniforms.push(magmaUniforms.uTime);
     this.materials.magmaFlow = new THREE.ShaderMaterial({
       uniforms: magmaUniforms,
+      fog: true,
       vertexShader: /* glsl */ `
-        varying vec2 vUv;
+        #include <fog_pars_vertex>
+        varying vec2 vP;
         void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vP = world.xz * 0.22;
+          vec4 mvPosition = viewMatrix * world;
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
         }
       `,
       fragmentShader: /* glsl */ `
+        #include <fog_pars_fragment>
         uniform float uTime;
-        varying vec2 vUv;
+        varying vec2 vP;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
         void main() {
-          vec2 p = vUv * 8.0;
-          float f = sin(p.x + uTime * 0.9 + cos(p.y * 1.4 - uTime * 0.6))
-                  + cos(p.y * 1.6 - uTime * 1.1 + sin(p.x * 1.2));
-          float heat = smoothstep(-0.7, 1.2, f);
-          vec3 crust = vec3(0.14, 0.03, 0.03);
-          vec3 red = vec3(0.86, 0.15, 0.15);
-          vec3 gold = vec3(1.0, 0.72, 0.18);
-          vec3 col = mix(crust, red, heat);
-          col = mix(col, gold, smoothstep(0.65, 1.0, heat));
-          gl_FragColor = vec4(col * (1.1 + heat * 1.1), 1.0);
+          // Domain warp, then two layers scrolling against each other
+          vec2 w = vec2(noise(vP + uTime * 0.16), noise(vP - uTime * 0.13 + 7.3));
+          float a = noise(vP * 1.3 + w * 1.6 + vec2(uTime * 0.34, uTime * 0.08));
+          float b = noise(vP * 2.7 - w * 1.1 - vec2(uTime * 0.22, -uTime * 0.17));
+          float n = a * 0.65 + b * 0.35;
+          float crack = 1.0 - smoothstep(0.02, 0.2, abs(n - 0.5));
+          float pool = smoothstep(0.56, 0.74, n);
+          float heat = max(crack, pool);
+          vec3 crust = vec3(0.07, 0.035, 0.035) + vec3(0.09, 0.02, 0.01) * b;
+          vec3 col = mix(crust, vec3(0.9, 0.2, 0.04), smoothstep(0.0, 0.55, heat));
+          col = mix(col, vec3(1.0, 0.62, 0.08), smoothstep(0.45, 0.85, heat));
+          col = mix(col, vec3(1.0, 0.92, 0.5), smoothstep(0.82, 1.0, heat) * (0.75 + 0.25 * sin(uTime * 3.0 + n * 20.0)));
+          gl_FragColor = vec4(col, 1.0);
+          #include <fog_fragment>
         }
       `,
     });

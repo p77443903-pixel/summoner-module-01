@@ -63,6 +63,13 @@ export class CharacterPhysics {
     return true;
   }
 
+  triggerJump(impulse = 9.0) {
+    if (this.isAirborne) return false;
+    this.verticalVelocity = impulse;
+    this.isAirborne = true;
+    return true;
+  }
+
   triggerHazardHop(impulse = 5.6, knockDir = null) {
     if (this.hopCooldown > 0) return false;
     this.verticalVelocity = Math.max(this.verticalVelocity, impulse);

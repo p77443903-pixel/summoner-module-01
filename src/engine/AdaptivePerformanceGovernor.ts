@@ -107,7 +107,7 @@ const PROFILES: Record<QualityTier, QualityProfile> = {
     dprCap: 2.0,
     minRenderScale: 0.5,
     shadowMapSize: 1024,
-    particleBudget: 384,
+    particleBudget: 350,
     maxActiveSummons: 6,
     postProcessing: true,
   },

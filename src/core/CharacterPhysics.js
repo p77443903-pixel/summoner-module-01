@@ -190,8 +190,13 @@ export class CharacterPhysics {
       }
     }
 
-    p.set(curX, curY, curZ);
     const finalGroundY = this.heightSampler(curX, curZ);
+    if (!Number.isFinite(curY) || curY < -40) {
+      curY = Number.isFinite(finalGroundY) ? finalGroundY : 0;
+      this.verticalVelocity = 0;
+      this.isAirborne = false;
+    }
+    p.set(curX, curY, curZ);
 
     _returnResult.position = p;
     _returnResult.speed = speed;

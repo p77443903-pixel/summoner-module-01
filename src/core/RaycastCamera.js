@@ -37,6 +37,11 @@ export class RaycastCamera {
     this._targetYInitialized = false;
     this._focusPoint = new THREE.Vector3();
     this._right = new THREE.Vector3();
+    this._up = new THREE.Vector3(0, 1, 0);
+    this._probeOrigin = new THREE.Vector3();
+    this._whiskerOffsets = [
+      [0, 0], [0.38, 0.24], [-0.38, 0.24], [0.38, -0.24], [-0.38, -0.24],
+    ];
     this._rayDir = new THREE.Vector3();
     this.raycaster = new THREE.Raycaster();
     this.raycaster.firstHitOnly = true; // Accelerated by three-mesh-bvh!
@@ -140,18 +145,31 @@ export class RaycastCamera {
 
     if (rawDist > 0.35) {
       this._rayDir.divideScalar(rawDist);
-      let hitDist = -1;
       const probeDist = targetDist + cfg.collisionMargin;
+      let closest = probeDist;
       if (this.collisionWorld) {
-        hitDist = this.collisionWorld.raycastFirstHitDistance(this._focusPoint, this._rayDir, probeDist);
+        for (let i = 0; i < this._whiskerOffsets.length; i++) {
+          const [ox, oy] = this._whiskerOffsets[i];
+          this._probeOrigin.copy(this._focusPoint)
+            .addScaledVector(this._right, ox)
+            .addScaledVector(this._up, oy);
+          const d = this.collisionWorld.raycastFirstHitDistance(this._probeOrigin, this._rayDir, probeDist);
+          if (d > 0 && d < closest) closest = d;
+        }
       } else if (this.colliders.length > 0) {
-        this.raycaster.set(this._focusPoint, this._rayDir);
-        this.raycaster.far = probeDist;
-        const hits = this.raycaster.intersectObjects(this.colliders, false);
-        if (hits.length > 0) hitDist = hits[0].distance;
+        for (let i = 0; i < this._whiskerOffsets.length; i++) {
+          const [ox, oy] = this._whiskerOffsets[i];
+          this._probeOrigin.copy(this._focusPoint)
+            .addScaledVector(this._right, ox)
+            .addScaledVector(this._up, oy);
+          this.raycaster.set(this._probeOrigin, this._rayDir);
+          this.raycaster.far = probeDist;
+          const hits = this.raycaster.intersectObjects(this.colliders, false);
+          if (hits.length > 0 && hits[0].distance < closest) closest = hits[0].distance;
+        }
       }
-      if (hitDist > 0 && hitDist < probeDist) {
-        desiredArm = Math.max(1.4, hitDist - cfg.collisionMargin);
+      if (closest < probeDist) {
+        desiredArm = Math.max(1.25, closest - cfg.collisionMargin);
         this._wasBlocked = true;
       }
     }

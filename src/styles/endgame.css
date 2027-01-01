@@ -66,31 +66,35 @@
   transition: width 0.12s ease;
 }
 
-/* Final Divine Covenant Overdrive Button (Phase 4 Climax!) */
+/* Final Divine Covenant Overdrive Button (Phase 4 Climax — bottom-center unobstructed HUD!) */
 .overdrive-btn {
   position: fixed;
-  bottom: 186px;
-  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: calc(50% - 76px);
   transform: translateX(-50%);
-  padding: 13px 28px;
-  border-radius: 32px;
+  padding: 9px 16px;
+  border-radius: 26px;
   background: linear-gradient(135deg, #d4a446, #2563eb, #f5d68a);
-  border: 2px solid #ffffff;
+  border: 1.5px solid #ffffff;
   color: #0b1120;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.08em;
+  max-width: min(320px, calc(100vw - 470px));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   z-index: 22;
   pointer-events: auto;
-  box-shadow: 0 0 36px rgba(96, 165, 250, 0.9), 0 0 22px rgba(212, 164, 70, 0.85);
-  animation: pulseOverdrive 1.1s infinite ease-in-out;
+  box-shadow: 0 0 28px rgba(96, 165, 250, 0.85), 0 0 18px rgba(212, 164, 70, 0.78);
+  animation: pulseOverdrive 1.15s infinite ease-in-out;
 }
 
 @keyframes pulseOverdrive {
   0%, 100% { transform: translateX(-50%) scale(1); }
-  50% { transform: translateX(-50%) scale(1.07); }
+  50% { transform: translateX(-50%) scale(1.05); }
 }
 
 /* Floating Damage Numbers */

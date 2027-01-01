@@ -310,6 +310,36 @@ function isPointInLava(x, y, z) {
   return null;
 }
 
+// Capsule-padded lava contact detection so narrow fissure edges never miss
+const PLAYER_LAVA_RADIUS = 0.45;
+const _lavaOffsets = [[0, 0], [PLAYER_LAVA_RADIUS, 0], [-PLAYER_LAVA_RADIUS, 0], [0, PLAYER_LAVA_RADIUS], [0, -PLAYER_LAVA_RADIUS]];
+function isCapsuleInLava(x, y, z) {
+  for (let i = 0; i < _lavaOffsets.length; i++) {
+    const hit = isPointInLava(x + _lavaOffsets[i][0], y, z + _lavaOffsets[i][1]);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Void kill-plane & last-safe checkpoint tracking
+const KILL_PLANE_Y = -10;
+const lastSafeCheckpoint = playerPos.clone();
+
+// Lightweight persistent torso burning aura displayed whenever player is burning
+const burnAura = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.55, 0.72, 1.85, 12, 1, true).translate(0, 0.92, 0),
+  new THREE.MeshBasicMaterial({
+    color: 0xff5a1f,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  })
+);
+burnAura.visible = false;
+godRig.root.add(burnAura);
+
 // 4. Streamlined Auto-Playing 10s Cinematic 6-Step GOD Temple Ritual (+ Skip)
 let ritualCinematicActive = false;
 let ritualElapsed = 0;
@@ -788,9 +818,29 @@ function animate(now) {
     }
   }
 
-  // Single authoritative lava hazard detection + burn DoT timer (zero duplicate ticks!)
+  // Void Kill-Plane & Last-Safe Checkpoint Guard + Capsule-Padded Lava DoT
   if (!gameEnded) {
-    const activeLava = isPointInLava(playerPos.x, playerPos.y, playerPos.z);
+    const activeLava = isCapsuleInLava(playerPos.x, playerPos.y, playerPos.z);
+
+    if (!physics.isAirborne && !activeLava && playerPos.y > KILL_PLANE_Y + 1.0 && Number.isFinite(playerPos.y)) {
+      lastSafeCheckpoint.copy(playerPos);
+    }
+
+    if (playerPos.y < KILL_PLANE_Y || !Number.isFinite(playerPos.y)) {
+      const lethal = hud.applyHazardDamage(160, true);
+      hud.showToast('FELL INTO THE VOID · RESPAWNED');
+      physics.teleport(lastSafeCheckpoint);
+      playerPos.copy(lastSafeCheckpoint);
+      raycastCamera.addCameraTrauma(0.65);
+      if (lethal) {
+        gameEnded = true;
+        for (const m of worldState.getLivingMercs()) {
+          if (Math.random() < BALANCE_CONFIG.economy.permanentDeathRiskFactor) m.status = 'FALLEN_LOST';
+        }
+        bossUi.showDefeatScreen(worldState);
+      }
+    }
+
     if (activeLava) {
       lavaBurnTimer = Math.max(lavaBurnTimer, 2.2);
       if (!wasInLava) {
@@ -808,6 +858,10 @@ function animate(now) {
     }
 
     if (lavaBurnTimer > 0) {
+      burnAura.visible = true;
+      burnAura.material.opacity = 0.24 + Math.abs(Math.sin(elapsedSec * 14.0)) * 0.16;
+      burnAura.rotation.y += dt * 3.2;
+
       lavaBurnTimer = Math.max(0, lavaBurnTimer - dt);
       lavaTickAccum += dt;
       if (lavaTickAccum >= 0.5) {
@@ -831,6 +885,7 @@ function animate(now) {
       }
     } else {
       lavaTickAccum = 0;
+      burnAura.visible = false;
     }
   }
 
@@ -1029,6 +1084,7 @@ window.__SUMMONER_STAGE__ = {
     const p = new THREE.Vector3(x, getGroundY(x, z), z);
     physics.teleport(p);
     playerPos.copy(p);
+    lastSafeCheckpoint.copy(p);
   },
   getPlayerPosition: () => ({ x: playerPos.x, y: playerPos.y, z: playerPos.z }),
   getPerfStats: () => ({

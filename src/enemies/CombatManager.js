@@ -20,6 +20,42 @@ import { BossTelegraphPool, clampBossToArenaBounds } from '../engine/BossCinemaA
 
 const TELEGRAPH_POOL_SIZE = 14;
 const PROJECTILE_POOL_SIZE = 18;
+const PLAYER_HIT_RADIUS = 0.45;
+
+/** Shifts child meshes vertically so a grounded rig's lowest point rests flush at local Y = 0. */
+function alignPivotToFeet(mesh) {
+  mesh.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(mesh);
+  if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.005) {
+    for (let i = 0; i < mesh.children.length; i++) {
+      mesh.children[i].position.y -= box.min.y;
+    }
+  }
+}
+
+/** Exact XZ circle hit test matching visual AoE telegraph ring radius. */
+function hitCircleXZ(playerPos, center, visualRadius) {
+  const dx = playerPos.x - center.x;
+  const dz = playerPos.z - center.z;
+  const dy = Math.abs(playerPos.y - center.y);
+  const r = visualRadius + PLAYER_HIT_RADIUS * 0.5;
+  return dy <= 3.2 && (dx * dx + dz * dz) <= r * r;
+}
+
+/** Exact XZ cone hit test matching _coneGeo (-0.52..+0.52 rad). */
+function hitConeXZ(playerPos, origin, yaw, visualRadius, halfAngleRad = 0.52) {
+  const dx = playerPos.x - origin.x;
+  const dz = playerPos.z - origin.z;
+  const dy = Math.abs(playerPos.y - origin.y);
+  if (dy > 3.6) return false;
+  const dSq = dx * dx + dz * dz;
+  const maxR = visualRadius + PLAYER_HIT_RADIUS;
+  if (dSq > maxR * maxR) return false;
+  if (dSq < 1e-4) return true;
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  return ((dx * fx + dz * fz) / Math.sqrt(dSq)) >= Math.cos(halfAngleRad);
+}
 
 export class CombatManager {
   constructor(scene, materialLib, charMat, fortress, vfx, sfx, bossUi, callbacks = {}) {
@@ -231,6 +267,7 @@ export class CombatManager {
     const spec = BALANCE_CONFIG.enemies[typeId];
     if (!spec) return null;
     const mesh = buildEnemyRig(typeId, this.materialLib, this.charMat);
+    if (typeId !== 'demon_flyer') alignPivotToFeet(mesh);
     mesh.add(createContactShadowBlob(0.72, 0.45));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);
@@ -241,6 +278,8 @@ export class CombatManager {
       pos: new THREE.Vector3(x, y, z),
       home: new THREE.Vector3(x, y, z),
       knockVel: new THREE.Vector3(),
+      deathVel: new THREE.Vector3(),
+      deathSpin: new THREE.Vector3(),
       hp: spec.hp, maxHp: spec.hp, dmg: spec.dmg,
       speed: spec.speed, range: spec.range, gold: spec.gold,
       aiState: 'patrol', stateTimer: 0, attackCd: 0.9 + Math.random() * 1.1,
@@ -279,6 +318,7 @@ export class CombatManager {
   _spawnBoss(id, x, z) {
     const spec = BALANCE_CONFIG.bosses[id];
     const mesh = buildBossRig(id, this.materialLib);
+    if (id !== 'soulMatriarch' && id !== 'abyssalDragon') alignPivotToFeet(mesh);
     mesh.add(createContactShadowBlob(id === 'abyssalDragon' ? 2.4 : 1.75, 0.56));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);
@@ -287,6 +327,8 @@ export class CombatManager {
     const rec = {
       id, name: spec.name, mesh, refs: mesh.userData.refs,
       pos: new THREE.Vector3(x, y, z),
+      deathVel: new THREE.Vector3(),
+      deathSpin: new THREE.Vector3(),
       hp: spec.maxHp, maxHp: spec.maxHp, dmg: spec.dmg || spec.baseDmg,
       gold: spec.gold || spec.victoryGoldBonus || 1200,
       phase: 1, stagger: 0, staggered: false, staggerTimer: 0,
@@ -343,6 +385,7 @@ export class CombatManager {
         e.dying = true;
         e.dissolveT = 0;
         e.aiState = 'dying';
+        this._initDeathCollapse(e, origin, 5.4);
         this.vfx.spawnShockwaveRing(e.pos, 0xf5d68a, 2.8);
         this.callbacks.onEnemyKilled?.(e);
       }
@@ -388,7 +431,7 @@ export class CombatManager {
       this.sfx.playHitClang(true);
 
       this._evaluateBossPhases(b);
-      if (b.hp <= 0) this._killBoss(b);
+      if (b.hp <= 0) this._killBoss(b, origin);
     }
 
     if (hitCount > 0 && (isParryCounter || (weaponMode === 'sword' && baseDmg >= 120))) {
@@ -445,12 +488,59 @@ export class CombatManager {
     ring.scale.setScalar(1 + (b.phase - 1) * 0.18);
   }
 
-  _killBoss(b) {
+  _initDeathCollapse(actor, hitOrigin = null, force = 5.0) {
+    let dx = 0;
+    let dz = -1;
+    if (hitOrigin) {
+      dx = actor.pos.x - hitOrigin.x;
+      dz = actor.pos.z - hitOrigin.z;
+      const len = Math.hypot(dx, dz);
+      if (len > 1e-3) { dx /= len; dz /= len; }
+      else { dx = 0; dz = -1; }
+    }
+    if (!actor.deathVel) actor.deathVel = new THREE.Vector3();
+    if (!actor.deathSpin) actor.deathSpin = new THREE.Vector3();
+    actor.deathVel.set(dx * force, force * 0.82, dz * force);
+    actor.deathSpin.set(6.2, (Math.random() - 0.5) * 3.8, (Math.random() - 0.5) * 4.5);
+  }
+
+  _stepDeathCollapse(actor, dt, settleTime = 1.0, totalTime = 1.8) {
+    actor.dissolveT += dt;
+    if (!actor.deathVel || !actor.deathSpin) this._initDeathCollapse(actor, null, 3.8);
+    actor.deathVel.y -= 18.0 * dt;
+    actor.pos.addScaledVector(actor.deathVel, dt);
+    const floorY = this._groundY(actor.pos.x, actor.pos.z) + 0.32;
+    if (actor.pos.y < floorY) {
+      actor.pos.y = floorY;
+      actor.deathVel.y *= -0.26;
+      actor.deathVel.x *= 0.68;
+      actor.deathVel.z *= 0.68;
+      actor.deathSpin.multiplyScalar(0.58);
+    }
+    actor.mesh.position.copy(actor.pos);
+    actor.mesh.rotation.x = THREE.MathUtils.clamp(
+      actor.mesh.rotation.x + actor.deathSpin.x * dt,
+      -Math.PI * 0.52,
+      Math.PI * 0.52
+    );
+    actor.mesh.rotation.z += actor.deathSpin.z * dt;
+    if (actor.dissolveT > settleTime) {
+      const fade = Math.max(0.01, 1 - (actor.dissolveT - settleTime) / Math.max(0.1, totalTime - settleTime));
+      actor.mesh.scale.setScalar(fade);
+    }
+    if (actor.dissolveT >= totalTime) {
+      actor.alive = false;
+      actor.mesh.visible = false;
+    }
+  }
+
+  _killBoss(b, hitOrigin = null) {
     if (b.dying) return;
     b.dying = true;
     b.dissolveT = 0;
     b.aiState = 'dying';
     b.hp = 0;
+    this._initDeathCollapse(b, hitOrigin, 4.2);
     this.vfx.spawnDivinePowerBurst(b.pos);
 
     if (b.id === 'finalDemonLord') {
@@ -557,11 +647,7 @@ export class CombatManager {
       if (!e.alive) continue;
 
       if (e.dying) {
-        e.dissolveT += dt;
-        const s = Math.max(0.01, 1 - e.dissolveT / 0.78);
-        e.mesh.scale.set(s, s, s);
-        e.mesh.position.y -= dt * 1.4;
-        if (e.dissolveT >= 0.78) { e.alive = false; e.mesh.visible = false; }
+        this._stepDeathCollapse(e, dt, 0.9, 1.6);
         continue;
       }
 
@@ -726,9 +812,10 @@ export class CombatManager {
             this._spawnProjectile(e.pos, this._dir, 18, e.dmg, e.typeId === 'demon_archer' ? 0xf97316 : 0xa855f7, false);
           }});
         } else {
-          this._spawnTelegraph(e.pos, { shape: 'circle', radius: e.range + 1.0, duration: windUp, color: 0xdc2626, onImpact: () => {
+          const meleeR = e.range + 1.0;
+          this._spawnTelegraph(e.pos, { shape: 'circle', radius: meleeR, duration: windUp, color: 0xdc2626, onImpact: () => {
             if (!e.alive || e.dying) return;
-            if (playerPos.distanceTo(e.pos) <= e.range + 1.4) {
+            if (hitCircleXZ(playerPos, e.pos, meleeR)) {
               if (isParrying) {
                 e.staggerTimer = 2.0;
                 this.sfx.playWardGong();
@@ -748,11 +835,7 @@ export class CombatManager {
       if (!b.alive) continue;
 
       if (b.dying) {
-        b.dissolveT += dt;
-        const s = Math.max(0.01, 1 - b.dissolveT / 1.25);
-        b.mesh.scale.setScalar(s);
-        b.mesh.position.y -= dt * 1.2;
-        if (b.dissolveT >= 1.25) { b.alive = false; b.mesh.visible = false; }
+        this._stepDeathCollapse(b, dt, 1.4, 2.5);
         continue;
       }
 
@@ -861,6 +944,7 @@ export class CombatManager {
         bvz += this._avoidVec.z * 0.7;
         b.pos.x += bvx * dt;
         b.pos.z += bvz * dt;
+        b.pos.y = this._groundY(b.pos.x, b.pos.z);
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 0.9, 3.0);
         clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
@@ -880,21 +964,32 @@ export class CombatManager {
           if (!b.alive || b.dying || b.staggered) return;
           this.vfx.spawnShockwaveRing(center, b.id === 'soulMatriarch' ? 0xa855f7 : 0xdc2626, radius);
           this.callbacks.onBossSlam?.(center, radius);
-          if (playerPos.distanceTo(center) <= radius + 0.8) {
+          if (hitCircleXZ(playerPos, center, radius)) {
             const dmg = isParrying ? 0 : isGuarding ? Math.round(baseDmg * 0.28) : baseDmg;
             if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);
             else { this.sfx.playWardGong(); this.callbacks.onToast?.('BOSS SLAM PARRIED!'); }
           }
         };
+        const dealConeAoE = (origin, coneYaw, radius, halfAngle = 0.52) => {
+          if (!b.alive || b.dying || b.staggered) return;
+          this.vfx.spawnShockwaveRing(origin, 0xf97316, radius * 0.55);
+          this.callbacks.onBossSlam?.(origin, radius * 0.55);
+          if (hitConeXZ(playerPos, origin, coneYaw, radius, halfAngle)) {
+            const dmg = isParrying ? 0 : isGuarding ? Math.round(baseDmg * 0.28) : baseDmg;
+            if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);
+            else { this.sfx.playWardGong(); this.callbacks.onToast?.('BREATH CONE PARRIED!'); }
+          }
+        };
 
         if (b.id === 'abyssalDragon') {
-          // Alternating telegraphed fire-breath cone & tail whip slam!
+          // Alternating telegraphed fire-breath cone & tail whip slam (exact visual == hitbox!)
           if (b.patternIdx % 2 === 0) {
-            this._spawnTelegraph(b.pos, { shape: 'cone', radius: 13.5, yaw, duration: windUp, color: 0xf97316, onImpact: () => {
+            const coneR = 13.5;
+            this._spawnTelegraph(b.pos, { shape: 'cone', radius: coneR, yaw, duration: windUp, color: 0xf97316, onImpact: () => {
               if (!b.alive || b.dying || b.staggered) return;
               this._dir.set(Math.sin(yaw), 0, Math.cos(yaw));
               this._spawnProjectile(b.pos, this._dir, 17, baseDmg * 0.85, 0xf97316, false);
-              dealAoE(b.pos, 7.5);
+              dealConeAoE(b.pos, yaw, coneR, 0.52);
             }});
           } else {
             this._spawnTelegraph(b.pos, { shape: 'circle', radius: 8.5, duration: windUp, color: 0xa21caf, onImpact: () => dealAoE(b.pos, 8.5) });
@@ -932,8 +1027,9 @@ export class CombatManager {
             this._spawnTelegraph(b.pos, { shape: 'circle', radius: 12.5, duration: windUp + 0.15, color: 0xdc2626, onImpact: () => dealAoE(b.pos, 12.5) });
           }
         } else {
-          // Dread Marshal molten shockwave slam
-          this._spawnTelegraph(b.pos, { shape: 'circle', radius: 7.4, duration: windUp, color: 0xdc2626, onImpact: () => dealAoE(b.pos, 7.4) });
+          // Dread Marshal molten shockwave slam — single source of truth from balanceConfig!
+          const slamR = BALANCE_CONFIG.bosses.dreadMarshal.shockwaveRadius;
+          this._spawnTelegraph(b.pos, { shape: 'circle', radius: slamR, duration: windUp, color: 0xdc2626, onImpact: () => dealAoE(b.pos, slamR) });
         }
       }
     }

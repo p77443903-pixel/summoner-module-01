@@ -2,12 +2,13 @@
 
 .boss-hud-wrap {
   position: fixed;
-  top: max(14px, env(safe-area-inset-top));
+  top: max(12px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
-  width: min(440px, 68vw);
-  padding: 8px 14px;
-  border-radius: 14px;
+  width: min(380px, calc(100vw - 440px));
+  min-width: 220px;
+  padding: 6px 12px;
+  border-radius: 12px;
   background: rgba(9, 12, 22, 0.88);
   backdrop-filter: blur(10px);
   border: 1.5px solid #dc2626;

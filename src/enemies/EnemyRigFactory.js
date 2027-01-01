@@ -45,7 +45,6 @@ function getEnemyMaterials(mat) {
     darkCloth: new THREE.MeshStandardMaterial({ color: 0x1a0e29, roughness: 0.86, side: THREE.DoubleSide }),
     shadowCloth: new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide }),
     crimsonCloth: new THREE.MeshStandardMaterial({ color: 0x54131c, roughness: 0.88, side: THREE.DoubleSide }),
-    hitFlash: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
   };
   return _cachedEnemyMats;
 }
@@ -61,7 +60,7 @@ export function buildEnemyRig(typeId, materialLib, charMat) {
   const refs = {
     body, head: null, armL: null, armR: null, legL: null, legR: null,
     wingL: null, wingR: null, cape: null, orbs: [], core: null, beam: null,
-    hitFlashMat: em.hitFlash, origMats: [],
+    origMats: [],
   };
 
   // === A. SACRED LANDS (4 — Figure 10) ===
@@ -252,7 +251,13 @@ export function buildEnemyRig(typeId, materialLib, charMat) {
     if (o.isMesh && !o.material?.transparent) {
       o.castShadow = false;
       o.receiveShadow = true;
-      refs.origMats.push({ mesh: o, mat: o.material });
+      let flashMat = o.material;
+      if (o.material && o.material.isMeshStandardMaterial) {
+        flashMat = o.material.clone();
+        flashMat.emissive = new THREE.Color(0xffb866);
+        flashMat.emissiveIntensity = 0.55;
+      }
+      refs.origMats.push({ mesh: o, mat: o.material, flashMat });
     }
   });
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, WORLD_LANDMARKS } from './WorldTerrain.js';
+import { getProceduralPBRMaterial } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: Ashen Frontier (60u Wall!) & Demon Territory Exterior (1000x1000 Scale)
@@ -22,6 +23,7 @@ export class AshenAndDemonBuilder {
     this.colliders = [];
     this.wardStones = [];
     this.sporeVents = [];
+    this.lavaZones = [];
     this.caches = [];
     this.interactables = [];
 
@@ -93,7 +95,7 @@ export class AshenAndDemonBuilder {
 
   _buildBattlefieldAndOutpost() {
     const palGeo = new THREE.BoxGeometry(0.9, 4.6, 12);
-    const palMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.92 });
+    const palMat = getProceduralPBRMaterial('ashen_barricade', 2, 1);
     for (const [px, pz, ry] of [[170, -14, 0.25], [176, 18, -0.35], [196, -6, 0.15], [202, 24, -0.2]]) {
       const p = new THREE.Mesh(palGeo, palMat);
       p.position.set(px, getTerrainHeight(px, pz) + 2.0, pz);
@@ -186,10 +188,21 @@ export class AshenAndDemonBuilder {
     }
 
     for (const [fx, fz, w, h, ry] of [[312, 28, 38, 5, 0.3], [320, -24, 34, 4.5, -0.45]]) {
+      const fy = getTerrainHeight(fx, fz);
       const fissure = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), this.mat.magmaFlow);
-      fissure.position.set(fx, getTerrainHeight(fx, fz) + 0.45, fz);
+      fissure.position.set(fx, fy + 0.45, fz);
       fissure.rotation.y = ry;
       this.group.add(fissure);
+      this.lavaZones.push({
+        id: `infernal_fissure_${fx}_${fz}`,
+        x: fx,
+        y: fy + 0.45,
+        z: fz,
+        halfW: w * 0.5,
+        halfD: h * 0.5,
+        rotY: ry,
+        maxAboveY: 2.2,
+      });
     }
 
     this._addSupplyCache('infernal_ember', 312, 42, 250, 'Infernal Ember Cache');

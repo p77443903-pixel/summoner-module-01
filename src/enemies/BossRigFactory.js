@@ -62,13 +62,12 @@ export function buildBossRig(bossId, materialLib) {
   const tatteredCrimson = new THREE.MeshStandardMaterial({
     color: 0x561119, emissive: 0x3b080b, emissiveIntensity: 0.35, roughness: 0.86, side: THREE.DoubleSide,
   });
-  const hitFlashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
 
   const refs = {
     body: new THREE.Group(), head: null, armR: null, armL: null,
     legL: null, legR: null, wingL: null, wingR: null, tail: null,
     lanterns: [], sword: null, cape: null, core: null, auraRing: null,
-    hitFlashMat, origMats: [],
+    origMats: [],
   };
   root.add(refs.body);
   const body = refs.body;
@@ -307,7 +306,13 @@ export function buildBossRig(bossId, materialLib) {
     if (o.isMesh && !o.material?.transparent) {
       o.castShadow = false;
       o.receiveShadow = true;
-      refs.origMats.push({ mesh: o, mat: o.material });
+      let flashMat = o.material;
+      if (o.material && o.material.isMeshStandardMaterial) {
+        flashMat = o.material.clone();
+        flashMat.emissive = new THREE.Color(0xff9f45);
+        flashMat.emissiveIntensity = 0.48;
+      }
+      refs.origMats.push({ mesh: o, mat: o.material, flashMat });
     }
   });
 

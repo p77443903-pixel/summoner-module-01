@@ -6,6 +6,8 @@ import {
   buildRoyalScabbard,
   buildRoyalArcanePistol,
 } from './WeaponForge.js';
+import { createFlowingCapeMesh } from '../engine/CapeClothAndPosture.js';
+import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 
 /**
  * SUMMONER — Module 01: Articulated GOD Character Rig (Figure 1 — VA-M01-002 LOCKED)
@@ -35,6 +37,7 @@ export class GodCharacterRig {
     this._buildRig();
     this._buildWeapons();
     this._buildDefenceWard();
+    this.root.add(createContactShadowBlob(0.75, 0.45));
     this.setWeaponMode('sword');
   }
 
@@ -355,9 +358,11 @@ export class GodCharacterRig {
     scabbardSocket.add(scabbard);
     this.sockets.backScabbard = scabbardSocket;
 
-    // Split Ivory-Gold Flowing Cape Wings
-    chest.add(this._buildSplitCapeWing(-1));
-    chest.add(this._buildSplitCapeWing(1));
+    // GPU vertex-shader flowing royal ivory-gold cape (1 draw call, zero CPU normal recalc)
+    this.flowingCape = createFlowingCapeMesh({ width: 0.72, length: 1.24 });
+    this.flowingCape.mesh.position.set(0, 0.36, -0.175);
+    this.flowingCape.mesh.rotation.y = Math.PI;
+    chest.add(this.flowingCape.mesh);
 
     // 3. Neck & Anime Sculpted Head
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.068, 0.12, 12), this.charMat.skin);
@@ -543,29 +548,85 @@ export class GodCharacterRig {
     }
   }
 
-  updateCapePhysics(elapsedSec, speedRatio = 0, attackImpulse = 0) {
-    for (const c of this.capeData) {
-      const pos = c.geo.attributes.position;
-      const base = c.basePos;
-      for (let i = 0; i < pos.count; i++) {
-        const bx = base[i * 3];
-        const by = base[i * 3 + 1];
-        const bz = base[i * 3 + 2];
-        const t = Math.min(1, Math.max(0, -by / 1.24)); // 0 at shoulders, 1 at hem
-        const billowBack = t * t * (0.28 + speedRatio * 0.72 + attackImpulse * 0.45);
-        const ripple =
-          Math.sin(elapsedSec * (3.2 + speedRatio * 5.5) - t * 4.2 + c.side * 0.8) *
-          (0.04 + speedRatio * 0.08) *
-          t;
-        const flare = bx * (1 + t * 0.35);
-        pos.setXYZ(i, flare, by + t * t * speedRatio * 0.12, bz - billowBack + ripple);
-      }
-      pos.needsUpdate = true;
-      c.geo.computeVertexNormals();
-      // Keep gold hem aligned to bottom edge
-      c.hem.position.z = -(0.28 + speedRatio * 0.72 + attackImpulse * 0.45) + 0.02;
-      c.hem.position.y = -1.22 + speedRatio * 0.12;
+  updateCapePhysics(elapsedSec, speedRatio = 0, attackImpulse = 0, turnBank = 0) {
+    if (this.flowingCape) {
+      this.flowingCape.update(elapsedSec, speedRatio * 5.0 + attackImpulse * 2.5, turnBank, 1.0);
     }
+  }
+
+  /**
+   * Swap in a hero returned by loadHeroOrFallback('/models/god.glb') while
+   * preserving weapons, flowing GPU cape, ward shield, animations, and Covenant beams.
+   */
+  applyHeroModel(hero) {
+    if (!hero || !hero.root) return;
+    if (this.heroModel?.root) {
+      this.root.remove(this.heroModel.root);
+    }
+    if (this.bones.hips) {
+      this.bones.hips.visible = false;
+    }
+
+    this.heroModel = hero;
+    this.root.add(hero.root);
+
+    const hb = hero.bones || {};
+    if (hb.chest) {
+      // Attach flowing GPU cape to capeAnchor (or chest back fallback)
+      if (this.flowingCape?.mesh) {
+        if (hero.capeAnchor) {
+          hero.capeAnchor.add(this.flowingCape.mesh);
+          this.flowingCape.mesh.position.set(0, 0, 0);
+        } else {
+          hb.chest.add(this.flowingCape.mesh);
+          this.flowingCape.mesh.position.set(0, 0.4, -0.18);
+        }
+        this.flowingCape.mesh.rotation.set(0, Math.PI, 0);
+      }
+
+      // Preserve Divine Covenant chest core world socket & diagonal back scabbard
+      if (this.sockets.chestCore) {
+        hb.chest.add(this.sockets.chestCore);
+        this.sockets.chestCore.position.set(0, 0.31, 0.2);
+      }
+      if (this.sockets.backScabbard) {
+        hb.chest.add(this.sockets.backScabbard);
+        this.sockets.backScabbard.position.set(-0.04, 0.26, -0.19);
+      }
+    }
+
+    if (hb.hips) {
+      if (this.sockets.rightHolster) {
+        hb.hips.add(this.sockets.rightHolster);
+        this.sockets.rightHolster.position.set(0.22, -0.1, -0.02);
+      }
+      if (this.sockets.leftHolster) {
+        hb.hips.add(this.sockets.leftHolster);
+        this.sockets.leftHolster.position.set(-0.22, -0.1, -0.02);
+      }
+    }
+
+    if (hb.rightHandSocket) this.sockets.rightHand = hb.rightHandSocket;
+    if (hb.leftHandSocket) this.sockets.leftHand = hb.leftHandSocket;
+
+    // Remap bone table for GodAnimationController & CharacterPostureController
+    this.bones = {
+      hips: hb.hips || null,
+      spine: hb.torso || hb.chest || null,
+      chest: hb.chest || hb.torso || null,
+      neck: hb.neck || null,
+      head: hb.head || null,
+      leftShoulder: hb.leftArm || null,
+      rightShoulder: hb.rightArm || null,
+      leftElbow: null,
+      rightElbow: null,
+      leftHip: hb.leftLeg || null,
+      rightHip: hb.rightLeg || null,
+      leftKnee: null,
+      rightKnee: null,
+    };
+
+    this.setWeaponMode(this.activeWeapon);
   }
 
   getChestCoreWorldPos(out = new THREE.Vector3()) {

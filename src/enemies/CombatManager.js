@@ -3,6 +3,8 @@ import { BALANCE_CONFIG } from '../config/balanceConfig.js';
 import { buildEnemyRig } from './EnemyRigFactory.js';
 import { buildBossRig } from './BossRigFactory.js';
 import { getTerrainHeight } from '../world/WorldTerrain.js';
+import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
+import { BossTelegraphPool, clampBossToArenaBounds } from '../engine/BossCinemaAndTelegraphs.js';
 
 /**
  * SUMMONER — Module 01: Aggressive Action-RPG Combat Manager (Pass C Upgrade)
@@ -34,6 +36,7 @@ export class CombatManager {
     this.bosses = [];
     this.telegraphs = [];
     this.projectiles = [];
+    this.lavaZones = [];
     this.bossesDefeatedCount = 0;
     this.finalLordDefeated = false;
     this.victoryTriggered = false;
@@ -44,11 +47,67 @@ export class CombatManager {
     this._dmgPos = new THREE.Vector3();
     this._losOrigin = new THREE.Vector3();
     this._losDir = new THREE.Vector3();
+    this._avoidVec = new THREE.Vector3();
 
     this._initTelegraphPool();
+    this.telegraphRings = new BossTelegraphPool(scene, 8);
+    this.bossArenaBounds = {
+      dreadMarshal: { minX: 368, maxX: 402, minZ: -2, maxZ: 28, padding: 2.0 },
+      abyssalDragon: { minX: 368, maxX: 402, minZ: -30, maxZ: -2, padding: 2.2 },
+      soulMatriarch: { minX: 402, maxX: 430, minZ: -26, maxZ: -4, padding: 1.8 },
+      finalDemonLord: { minX: 430, maxX: 470, minZ: -24, maxZ: 24, padding: 2.2 },
+    };
     this._initProjectilePool();
     this._spawnAll16BestiaryUnits();
     this._spawnAll4Bosses();
+  }
+
+  setLavaZones(zones = []) {
+    this.lavaZones = Array.isArray(zones) ? zones : [];
+  }
+
+  _computeLavaAvoidance(x, y, z, out) {
+    out.set(0, 0, 0);
+    for (let i = 0; i < this.lavaZones.length; i++) {
+      const lz = this.lavaZones[i];
+      if (Math.abs(y - lz.y) > 4.0) continue;
+      const dx = x - lz.x;
+      const dz = z - lz.z;
+      const cos = Math.cos(-(lz.rotY || 0));
+      const sin = Math.sin(-(lz.rotY || 0));
+      const lx = dx * cos - dz * sin;
+      const lzLocal = dx * sin + dz * cos;
+      const margin = 2.4;
+      if (Math.abs(lx) <= lz.halfW + margin && Math.abs(lzLocal) <= lz.halfD + margin) {
+        // Push perpendicular out of trench along shortest escape axis
+        const penX = (lz.halfW + margin) - Math.abs(lx);
+        const penZ = (lz.halfD + margin) - Math.abs(lzLocal);
+        let pushX = 0;
+        let pushZ = 0;
+        if (penZ <= penX) pushZ = lzLocal >= 0 ? 1 : -1;
+        else pushX = lx >= 0 ? 1 : -1;
+        const wCos = Math.cos(lz.rotY || 0);
+        const wSin = Math.sin(lz.rotY || 0);
+        out.x += (pushX * wCos - pushZ * wSin) * 5.2;
+        out.z += (pushX * wSin + pushZ * wCos) * 5.2;
+      }
+    }
+    return out;
+  }
+
+  _applyObstacleAvoidance(origin, moveX, moveZ, collisionWorld, out) {
+    if (!collisionWorld) return out;
+    const len = Math.hypot(moveX, moveZ);
+    if (len < 0.05) return out;
+    this._losOrigin.set(origin.x, origin.y + 1.0, origin.z);
+    this._losDir.set(moveX / len, 0, moveZ / len);
+    const hit = collisionWorld.raycastFirstHitDistance(this._losOrigin, this._losDir, 3.2);
+    if (hit > 0 && hit < 3.2) {
+      // Steer tangentially around wall/pillar instead of getting stuck
+      out.x += -this._losDir.z * 3.8;
+      out.z += this._losDir.x * 3.8;
+    }
+    return out;
   }
 
   _groundY(x, z) {
@@ -119,14 +178,14 @@ export class CombatManager {
 
       tg.group.position.set(tg.posX, tg.posY, tg.posZ);
       tg.group.rotation.set(0, yaw, 0);
-      tg.circleFill.visible = shape === 'circle';
-      tg.circleRim.visible = shape === 'circle';
+      tg.circleFill.visible = false;
+      tg.circleRim.visible = false;
       tg.coneMesh.visible = shape === 'cone';
       tg.lineMesh.visible = shape === 'line';
 
       if (shape === 'circle') {
-        tg.circleFill.scale.setScalar(radius);
-        tg.circleRim.scale.setScalar(radius);
+        const hex = '#' + (color >>> 0).toString(16).padStart(6, '0');
+        this.telegraphRings.spawn(pos, radius, duration, hex);
       } else if (shape === 'cone') {
         tg.coneMesh.scale.setScalar(radius);
         tg.coneMesh.rotation.y = -Math.PI * 0.5;
@@ -164,7 +223,7 @@ export class CombatManager {
     if (!refs?.origMats?.length) return;
     for (let i = 0; i < refs.origMats.length; i++) {
       const entry = refs.origMats[i];
-      entry.mesh.material = enabled ? refs.hitFlashMat : entry.mat;
+      entry.mesh.material = enabled ? (entry.flashMat || entry.mat) : entry.mat;
     }
   }
 
@@ -172,6 +231,7 @@ export class CombatManager {
     const spec = BALANCE_CONFIG.enemies[typeId];
     if (!spec) return null;
     const mesh = buildEnemyRig(typeId, this.materialLib, this.charMat);
+    mesh.add(createContactShadowBlob(0.72, 0.45));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
@@ -219,6 +279,7 @@ export class CombatManager {
   _spawnBoss(id, x, z) {
     const spec = BALANCE_CONFIG.bosses[id];
     const mesh = buildBossRig(id, this.materialLib);
+    mesh.add(createContactShadowBlob(id === 'abyssalDragon' ? 2.4 : 1.75, 0.56));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
@@ -260,7 +321,7 @@ export class CombatManager {
       if (e.staggerTimer > 0) dmg *= 1.5;
 
       e.hp -= dmg;
-      e.hitFlash = 0.1;
+      e.hitFlash = 0.12;
       this._setHitFlash(e.refs, true);
       e.flashed = true;
 
@@ -274,6 +335,7 @@ export class CombatManager {
 
       hitCount++;
       this._dmgPos.copy(e.pos); this._dmgPos.y += 1.6;
+      this.callbacks.onImpactSparks?.(this._dmgPos, weaponMode === 'sword' ? 14 : 10);
       this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, dmg > baseDmg * 1.25);
       this.sfx.playHitClang(false);
 
@@ -311,16 +373,17 @@ export class CombatManager {
           b.aiState = 'stagger';
           b.stagger = 0;
           this.sfx.playWardGong();
-          this.callbacks.onHitJuice?.(true);
+          this.callbacks.onHitJuice?.(true, 0.055);
           this.callbacks.onToast?.(`${b.name.toUpperCase()} STAGGERED · 2.5S PUNISH!`);
         }
       }
 
-      b.hitFlash = 0.09;
+      b.hitFlash = 0.12;
       this._setHitFlash(b.refs, true);
       b.flashed = true;
       hitCount++;
       this._dmgPos.copy(b.pos); this._dmgPos.y += 3.4;
+      this.callbacks.onImpactSparks?.(this._dmgPos, weaponMode === 'sword' ? 18 : 12);
       this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, b.staggered || isInterrupt);
       this.sfx.playHitClang(true);
 
@@ -343,6 +406,7 @@ export class CombatManager {
       b.phaseFlags.p2 = true; b.phase = 2;
       this.sfx.playBossRoar();
       this.callbacks.onHitJuice?.(true);
+      this.callbacks.onBossPhaseShift?.(2);
       this.callbacks.onToast?.('PHASE 2/4 · WRATH OF THE ABYSS — MOLTEN ARMOR IGNITED!');
       this._spawnEnemy('abyss_knight', 444, -6);
       this._spawnEnemy('soul_watcher', 446, 6);
@@ -352,6 +416,7 @@ export class CombatManager {
       this.sfx.playBossRoar();
       this.fortress.shatterThrone();
       this.callbacks.onHitJuice?.(true);
+      this.callbacks.onBossPhaseShift?.(3);
       this.callbacks.onToast?.('PHASE 3/4 · THE FALLEN THRONE — ABYSSAL PILLARS!');
     }
     if (ratio <= th[3] && !b.phaseFlags.p4) {
@@ -364,6 +429,7 @@ export class CombatManager {
       b.mesh.scale.setScalar(1.22);
       this.sfx.playBossRoar();
       this.callbacks.onHitJuice?.(true);
+      this.callbacks.onBossPhaseShift?.(4);
       this.callbacks.onToast?.('PHASE 4/4 · TRUE DEMON FORM — FINAL COVENANT READY!');
     }
   }
@@ -431,6 +497,7 @@ export class CombatManager {
   }
 
   update(dt, elapsedSec, playerPos, isGuarding, isParrying, camera, collisionWorld = null) {
+    this.telegraphRings.update(dt);
     // 1. Tick pooled telegraph ground decals (circle / cone / line)
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const tg = this.telegraphs[i];
@@ -610,10 +677,19 @@ export class CombatManager {
       if (isRanged && dist < 7.5) {
         vx -= nx * e.speed * 0.72; vz -= nz * e.speed * 0.72;
       } else if (dist > e.range * 0.92) {
-        // Slight flanking arc so mobs circle aggressively!
-        vx += (nx - nz * 0.28 * e.flankSign) * e.speed;
-        vz += (nz + nx * 0.28 * e.flankSign) * e.speed;
+        // Tactical flanking arc so mobs circle aggressively instead of straight-lining
+        vx += (nx - nz * 0.34 * e.flankSign) * e.speed;
+        vz += (nz + nx * 0.34 * e.flankSign) * e.speed;
       }
+      // Lava avoidance steering (enemies steer out of magma trenches & fissures)
+      this._computeLavaAvoidance(e.pos.x, e.pos.y, e.pos.z, this._avoidVec);
+      vx += this._avoidVec.x;
+      vz += this._avoidVec.z;
+      // BVH obstacle avoidance steering (whisker ray around pillars & walls)
+      this._avoidVec.set(0, 0, 0);
+      this._applyObstacleAvoidance(e.pos, vx, vz, collisionWorld, this._avoidVec);
+      vx += this._avoidVec.x;
+      vz += this._avoidVec.z;
       e.pos.x += vx * dt;
       e.pos.z += vz * dt;
       e.pos.y = this._groundY(e.pos.x, e.pos.z);
@@ -728,6 +804,7 @@ export class CombatManager {
         b.dashVel.multiplyScalar(Math.max(0, 1 - dt * 5.0));
         b.pos.y = this._groundY(b.pos.x, b.pos.z);
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       }
 
@@ -747,15 +824,34 @@ export class CombatManager {
       b.aiState = 'chase';
       if (dist > 5.0 && b.id !== 'soulMatriarch') {
         const sp = b.id === 'finalDemonLord' ? 3.8 + b.phase * 0.5 : 3.4;
-        b.pos.x += (dx / dist) * sp * dt;
-        b.pos.z += (dz / dist) * sp * dt;
+        const bnx = dx / dist;
+        const bnz = dz / dist;
+        const flankBias = Math.sin(elapsedSec * 0.85 + i * 2.1) * 0.32;
+        let bvx = (bnx - bnz * flankBias) * sp;
+        let bvz = (bnz + bnx * flankBias) * sp;
+        this._computeLavaAvoidance(b.pos.x, b.pos.y, b.pos.z, this._avoidVec);
+        bvx += this._avoidVec.x * 0.8;
+        bvz += this._avoidVec.z * 0.8;
+        this._avoidVec.set(0, 0, 0);
+        this._applyObstacleAvoidance(b.pos, bvx, bvz, collisionWorld, this._avoidVec);
+        bvx += this._avoidVec.x * 0.7;
+        bvz += this._avoidVec.z * 0.7;
+        b.pos.x += bvx * dt;
+        b.pos.z += bvz * dt;
         b.pos.y = this._groundY(b.pos.x, b.pos.z);
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 1.15, 3.2);
+        clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       } else if (b.id === 'soulMatriarch' && dist < 8.5) {
-        b.pos.x -= (dx / dist) * 2.8 * dt;
-        b.pos.z -= (dz / dist) * 2.8 * dt;
+        let bvx = -(dx / dist) * 2.8;
+        let bvz = -(dz / dist) * 2.8;
+        this._computeLavaAvoidance(b.pos.x, b.pos.y, b.pos.z, this._avoidVec);
+        bvx += this._avoidVec.x * 0.7;
+        bvz += this._avoidVec.z * 0.7;
+        b.pos.x += bvx * dt;
+        b.pos.z += bvz * dt;
         if (collisionWorld) collisionWorld.resolveCapsuleXZ(b.pos, 0.9, 3.0);
+        clampBossToArenaBounds(b.pos, this.bossArenaBounds[b.id]);
         b.mesh.position.copy(b.pos);
       }
 
@@ -772,6 +868,7 @@ export class CombatManager {
         const dealAoE = (center, radius) => {
           if (!b.alive || b.dying || b.staggered) return;
           this.vfx.spawnShockwaveRing(center, b.id === 'soulMatriarch' ? 0xa855f7 : 0xdc2626, radius);
+          this.callbacks.onBossSlam?.(center, radius);
           if (playerPos.distanceTo(center) <= radius + 0.8) {
             const dmg = isParrying ? 0 : isGuarding ? Math.round(baseDmg * 0.28) : baseDmg;
             if (dmg > 0) this.callbacks.onPlayerHit?.(dmg);

@@ -451,4 +451,33 @@ export class WorldHudPanels {
       }
     );
   }
+
+  openSettingsModal(debugEnabled = false, onToggleDebug = null) {
+    this.openModal(
+      `<h2>Settings</h2>
+      <div class="modal-sub">DISPLAY &amp; PERFORMANCE OPTIONS</div>
+      <div class="merc-row" style="margin-bottom:14px;">
+        <div class="merc-row-info">
+          <strong>Debug Metrics Overlay</strong>
+          <small style="color:var(--muted);">Show FPS, Draw Calls &amp; BVH collider count</small>
+        </div>
+        <div class="merc-row-btns">
+          <button type="button" id="toggle-debug-metrics-btn" style="min-width:68px;">${debugEnabled ? 'ON' : 'OFF'}</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn close-btn" data-close="1">Close</button>
+      </div>`,
+      (root) => {
+        let state = !!debugEnabled;
+        const btn = root.querySelector('#toggle-debug-metrics-btn');
+        btn.addEventListener('click', () => {
+          state = !state;
+          btn.textContent = state ? 'ON' : 'OFF';
+          onToggleDebug?.(state);
+        });
+        root.querySelector('[data-close]').addEventListener('click', () => this.closeModal());
+      }
+    );
+  }
 }

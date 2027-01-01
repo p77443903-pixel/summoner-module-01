@@ -11,7 +11,7 @@ import { World, StaticBody, CharacterController } from 'meshwalk';
  *  - Zero per-frame object allocations!
  */
 
-const _returnResult = { position: null, speed: 0, isDodging: false, wallContacts: 0 };
+const _returnResult = { position: null, speed: 0, isDodging: false, isAirborne: false, groundY: 0, wallContacts: 0 };
 
 export class CharacterPhysics {
   constructor(initialPos, heightSampler, collisionWorld = null) {
@@ -20,6 +20,7 @@ export class CharacterPhysics {
     this.radius = 0.45;
     this.height = 1.8;
     this.maxSlopeTan = Math.tan(Math.PI * 0.25); // ~45 deg max walkable slope
+    this.gravity = 22.0;
 
     this.world = new World({ fps: 60, stepsPerFrame: 1 });
     this.controller = new CharacterController({
@@ -37,6 +38,9 @@ export class CharacterPhysics {
     // Pre-allocated velocity & dodge scratch state (zero GC!)
     this.currentVelocity = new THREE.Vector3();
     this.targetVelocity = new THREE.Vector3();
+    this.verticalVelocity = 0;
+    this.isAirborne = false;
+    this.hopCooldown = 0;
     this.dodgeTimer = 0;
     this.dodgeCooldown = 0;
     this.dodgeDir = new THREE.Vector3(0, 0, 1);
@@ -59,15 +63,30 @@ export class CharacterPhysics {
     return true;
   }
 
+  triggerHazardHop(impulse = 5.6, knockDir = null) {
+    if (this.hopCooldown > 0) return false;
+    this.verticalVelocity = Math.max(this.verticalVelocity, impulse);
+    this.isAirborne = true;
+    this.hopCooldown = 0.55;
+    if (knockDir && knockDir.lengthSq() > 1e-4) {
+      this.currentVelocity.x += knockDir.x * 4.5;
+      this.currentVelocity.z += knockDir.z * 4.5;
+    }
+    return true;
+  }
+
   teleport(pos) {
     this.controller.teleport(pos);
     this.currentVelocity.set(0, 0, 0);
+    this.verticalVelocity = 0;
+    this.isAirborne = false;
   }
 
   update(rawDelta, desiredDir, maxSpeed, bounds = { minX: -470, maxX: 468, minZ: -240, maxZ: 225 }, barrierCheck = null) {
     // 1. Strict delta clamp so lag spikes NEVER cause tunneling
     const dt = Math.min(Math.max(rawDelta, 0), 0.033);
     this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    this.hopCooldown = Math.max(0, this.hopCooldown - dt);
 
     if (this.dodgeTimer > 0) {
       this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
@@ -87,7 +106,7 @@ export class CharacterPhysics {
     this.controller.move(this.currentVelocity);
     const p = this.controller.position;
 
-    // 2. Sub-stepped horizontal movement (minimum 4 sub-steps; up to 6 on fast dodge/sprint)
+    // 2. Sub-stepped horizontal movement (minimum 4 sub-steps; up to 8 on fast dodge/sprint)
     const speed = this.currentVelocity.length();
     const totalMove = speed * dt;
     const subSteps = Math.max(4, Math.min(8, Math.ceil(totalMove / (this.radius * 0.45))));
@@ -118,18 +137,19 @@ export class CharacterPhysics {
         nextZ = checked.z;
       }
 
-      // Slope limit check (~45 deg max walkable terrain slope; cliffs slide smoothly)
+      // Slope & stair-step check (~45 deg max walkable terrain slope; cliffs slide smoothly)
       const stepHoriz = Math.hypot(nextX - curX, nextZ - curZ);
       if (stepHoriz > 1e-4) {
         const nextGround = this.heightSampler(nextX, nextZ);
         const rise = nextGround - curGroundY;
-        if (rise > Math.max(0.85, stepHoriz * this.maxSlopeTan + 0.45)) {
+        const maxRise = Math.max(0.85, stepHoriz * this.maxSlopeTan + 0.45);
+        if (rise > maxRise) {
           // Try sliding along X or Z independently before blocking
           const tryXGround = this.heightSampler(nextX, curZ);
           const tryZGround = this.heightSampler(curX, nextZ);
-          if (tryXGround - curGroundY <= stepHoriz * this.maxSlopeTan + 0.45) {
+          if (tryXGround - curGroundY <= maxRise) {
             nextZ = curZ;
-          } else if (tryZGround - curGroundY <= stepHoriz * this.maxSlopeTan + 0.45) {
+          } else if (tryZGround - curGroundY <= maxRise) {
             nextX = curX;
           } else {
             nextX = curX;
@@ -148,14 +168,29 @@ export class CharacterPhysics {
       curX = Math.max(bounds.minX, Math.min(bounds.maxX, this._stepPos.x));
       curZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, this._stepPos.z));
       const targetGroundY = this.heightSampler(curX, curZ);
-      curY += (targetGroundY - curY) * Math.min(1, subDt * 22.0);
+
+      if (this.isAirborne || this.verticalVelocity > 0.01) {
+        this.verticalVelocity -= this.gravity * subDt;
+        curY += this.verticalVelocity * subDt;
+        if (curY <= targetGroundY) {
+          curY = targetGroundY;
+          this.verticalVelocity = 0;
+          this.isAirborne = false;
+        }
+      } else {
+        // Smooth stair/slope vertical follow (prevents vertical snap jitter)
+        curY += (targetGroundY - curY) * Math.min(1, subDt * 20.0);
+      }
     }
 
     p.set(curX, curY, curZ);
+    const finalGroundY = this.heightSampler(curX, curZ);
 
     _returnResult.position = p;
     _returnResult.speed = speed;
     _returnResult.isDodging = this.dodgeTimer > 0;
+    _returnResult.isAirborne = this.isAirborne;
+    _returnResult.groundY = Number.isFinite(finalGroundY) ? finalGroundY : curY;
     _returnResult.wallContacts = totalContacts;
     return _returnResult;
   }

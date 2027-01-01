@@ -393,6 +393,32 @@ export class QuarksVFXSystem {
     });
   }
 
+  spawnLavaSparks(origin) {
+    this._spawnOneShotBurst(new THREE.Vector3(origin.x, origin.y + 0.35, origin.z), {
+      texture: this.emberTex,
+      colorA: new THREE.Vector4(1.0, 0.76, 0.24, 1.0),
+      colorB: new THREE.Vector4(0.88, 0.14, 0.08, 0.0),
+      count: this.isMobile ? 8 : 16,
+      speed: [2.5, 8.5],
+      size: [0.18, 0.42],
+      life: [0.25, 0.6],
+      spread: 0.55,
+    });
+  }
+
+  spawnFootFire(origin) {
+    this._spawnOneShotBurst(new THREE.Vector3(origin.x, origin.y + 0.15, origin.z), {
+      texture: this.emberTex,
+      colorA: new THREE.Vector4(1.0, 0.55, 0.14, 0.95),
+      colorB: new THREE.Vector4(0.86, 0.12, 0.06, 0.0),
+      count: this.isMobile ? 5 : 10,
+      speed: [1.0, 3.2],
+      size: [0.24, 0.52],
+      life: [0.22, 0.48],
+      spread: 0.38,
+    });
+  }
+
   spawnConeBurst(origin, direction) {
     const mat = new THREE.MeshBasicMaterial({
       map: this.goldTex,

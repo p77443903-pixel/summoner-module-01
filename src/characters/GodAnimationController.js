@@ -97,7 +97,7 @@ export class GodAnimationController {
     if (this.pistolAmmo === 0) {
       this.reloadTimer = BALANCE_CONFIG.godCharacter.pistolReloadSec;
     }
-    return { type: 'pistol', ammo: this.pistolAmmo };
+    return { type: 'pistol', ammo: this.pistolAmmo, hand: isRight ? 'right' : 'left' };
   }
 
   triggerDefence() {
@@ -148,7 +148,7 @@ export class GodAnimationController {
     bone.rotation.z += (rz - bone.rotation.z) * alpha;
   }
 
-  update(dt, elapsedSec, speedRatio = 0) {
+  update(dt, elapsedSec, speedRatio = 0, turnBank = 0) {
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       dt *= 0.14; // Crisp impact hit-stop freeze feel
@@ -336,6 +336,6 @@ export class GodAnimationController {
     this._lerpBone(b.leftKnee, lKneeX, 0, 0, alpha);
 
     // Update dynamic flowing ivory-gold split cape physics
-    this.rig.updateCapePhysics(elapsedSec, speedRatio, this.attackImpulse);
+    this.rig.updateCapePhysics(elapsedSec, speedRatio, this.attackImpulse, turnBank);
   }
 }

@@ -239,14 +239,14 @@ export const BIOME_PRESETS: Record<BiomeId, GradingState> = {
     vignetteOffset: VIGNETTE_OFFSET, vignetteDarkness: VIGNETTE_DARKNESS,
   }),
 
-  /** Royal Citadel Noon — crisp gold sun, bright sky bounce, ivory contrast. */
+  /** Royal Citadel Golden Hour — warm raking amber sun, azure shadow bounce, crisp marble contrast. */
   goldenKingdom: buildPreset({
-    sunColor: 0xffe3b3, sunIntensity: 3.4, sunPos: [25, 130, 60],
-    hemiSky: 0xa8d5ff, hemiGround: 0xc4a47c, hemiIntensity: 1.0,
-    rimColor: 0xffe6b3, rimIntensity: 0.15, rimPos: [-30, 70, -50],
-    fogColor: 0xe5d2b5, fogDensity: 0.0030, fogNear: 60, fogFar: 210,
-    exposure: 1.15, bloomIntensity: 0.60, bloomThreshold: 0.86,
-    brightness: 0.025, contrast: 0.08, saturation: 0.12,
+    sunColor: 0xffdf9e, sunIntensity: 3.15, sunPos: [-65, 42, 58],
+    hemiSky: 0xa4d0ff, hemiGround: 0x9b7e57, hemiIntensity: 0.92,
+    rimColor: 0x8cc8ff, rimIntensity: 0.32, rimPos: [60, 58, -45],
+    fogColor: 0xebd4ae, fogDensity: 0.0017, fogNear: 75, fogFar: 260,
+    exposure: 0.98, bloomIntensity: 0.50, bloomThreshold: 0.96,
+    brightness: 0.0, contrast: 0.16, saturation: 0.18,
     vignetteOffset: 0.35, vignetteDarkness: 0.32,
   }),
 

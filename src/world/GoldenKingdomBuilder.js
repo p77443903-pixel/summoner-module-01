@@ -1,4 +1,13 @@
 import { carvedMaterial } from '../graphics/CarvedTextures.js';
+import {
+  createSunburstPlazaMaterial,
+  createPalaceDomeMaterial,
+  createSapphireSlateRoofMaterial,
+  createPalaceBannerMaterial,
+  createCyanFountainShader,
+  createAquaBasinMaterial,
+  createCliffWaterfallShader,
+} from '../graphics/GoldenPalaceAssets.js';
 import { buildNpcFace, animateNpcFace } from '../characters/NpcFace.js';
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
@@ -9,19 +18,16 @@ import { buildRoyalDivineSword, buildArcaneStaff } from '../characters/WeaponFor
 import { getProceduralPBRMaterial, createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 
 /**
- * SUMMONER — Module 01: CENTER — Golden Kingdom Royal Citadel (Pass B Upgrade)
- * Multi-tiered Ivory-Marble & Gold-Trimmed High-Fantasy Citadel ("Kila"):
- *  - Monumental outer curtain walls with InstancedMesh crenellations & buttresses
- *  - West & East arched grand gateways + 4 cylindrical corner watchtowers (sapphire-gold roofs)
- *  - Animated CSM wind-sway royal sapphire-and-gold heraldic banners
- *  - Gold-inlaid cobblestone plaza & avenues connecting every landmark
- *  - Central Sovereign Keep with grand marble staircase, golden dome & King Aldric Solvar
- *  - Queen Elara Solvar's Divine Healing Sanctuary (curved colonnade, flowering trees, Water fountain, healing motes)
- *    [HARD LORE RULE: strictly healing-only & civilian protection, never frontline combat]
- *  - Commander Seraphina's Royal Barracks & glowing Arcane Tactical War Table
- *    [HARD LORE RULE: supports & briefs the squad, never overrides player control]
- *  - Upgraded Royal Forge (furnace, anvil, sparks), Fantasy Market Square, Mercenary Hiring Post & Royal Council facade
- *  - Living population: 6 patrolling Royal Guards + 8 idle Citizens/Merchants
+ * SUMMONER — Module 01: CENTER — Golden Kingdom Royal Palace & Citadel
+ * Redesigned to match the Sunburst Marble Plaza & Imperial Gothic Palace reference:
+ *  - 1024px veined ivory-marble & burnished-gold sunburst radial plaza
+ *  - Hero central 3-tier Celestial Fountain (4 golden rearing crest statues + cyan-white geyser)
+ *    + 4 symmetrical satellite turquoise-and-cyan plaza fountains
+ *  - 2-tier curved Roman-Gothic colonnade arcade with royal sapphire sunburst banners
+ *  - Twin grand elevated aqueduct arcades + golden-domed bell towers + misty cliff waterfalls
+ *  - Gothic-Imperial Royal Palace facade with ribbed golden dome, deep sapphire-slate roofs,
+ *    golden rosette gable portal, corner spire turrets, and King Aldric's Sovereign Throne
+ *  - Preserves Queen Elara's Sanctuary, Seraphina's Barracks, Royal Forge, Market, Guild, & NPCs
  */
 
 export class GoldenKingdomBuilder {
@@ -47,6 +53,19 @@ export class GoldenKingdomBuilder {
     this.cy = getTerrainHeight(cx, cz);
     this.keepElevation = 3.6;
 
+    // Shared animation uniform & palace-specific PBR materials/shaders
+    this._palaceTimeUniform = { value: 0 };
+    this.palaceAssets = {
+      sunburstPlaza: createSunburstPlazaMaterial(),
+      goldDome: createPalaceDomeMaterial(),
+      sapphireRoof: createSapphireSlateRoofMaterial(),
+      banner: createPalaceBannerMaterial(),
+      fountainPlume: createCyanFountainShader(this._palaceTimeUniform, true),
+      fountainCurtain: createCyanFountainShader(this._palaceTimeUniform, false),
+      aquaBasin: createAquaBasinMaterial(this._palaceTimeUniform),
+      cliffWaterfall: createCliffWaterfallShader(this._palaceTimeUniform),
+    };
+
     // Shared instancing queues for ultra-low draw calls (60 FPS mobile friendly)
     this._merlonMatrices = [];
     this._buttressMatrices = [];
@@ -58,6 +77,8 @@ export class GoldenKingdomBuilder {
 
     this._buildPlazaAndRoads();
     this._buildOuterCurtainWallsAndGates();
+    this._buildPalaceColonnadeAndAqueducts();
+    this._buildGrandPlazaFountains();
     this._buildCentralSovereignKeep();
     this._buildQueenElaraSanctuary();
     this._buildSeraphinaBarracksAndWarTable();
@@ -174,52 +195,54 @@ export class GoldenKingdomBuilder {
   _buildPlazaAndRoads() {
     const { cx, cz, cy } = this;
 
-    // Grounded cobblestone citadel floor deck with inlaid gold rings
-    const deck = new THREE.Mesh(
-      new THREE.CylinderGeometry(68, 74, 0.75, 48),
-      getProceduralPBRMaterial('cobblestone', 10, 10)
+    // Grounded base deck cylinder under the sunburst plaza
+    const baseDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(68, 74, 0.72, 48),
+      this.mat.ivoryMarble
     );
-    deck.position.set(cx, cy - 0.22, cz);
-    deck.receiveShadow = true;
-    this.group.add(deck);
+    baseDeck.position.set(cx, cy - 0.22, cz);
+    baseDeck.receiveShadow = true;
+    this.group.add(baseDeck);
 
-    // Ornate concentric burnished-gold & ivory marble plaza medallions
-    for (const [r, w, mat] of [
-      [13.5, 0.9, this.mat.burnishedGold],
-      [28, 0.75, this.mat.ivoryMarble],
-      [29.1, 0.45, this.mat.burnishedGold],
-      [58, 1.0, this.mat.burnishedGold],
+    // Hero 1024px veined ivory-marble & burnished-gold sunburst radial plaza floor
+    const sunburstDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(64, 64).rotateX(-Math.PI / 2),
+      this.palaceAssets.sunburstPlaza
+    );
+    sunburstDisc.position.set(cx, cy + 0.16, cz);
+    sunburstDisc.receiveShadow = true;
+    this.group.add(sunburstDisc);
+
+    // Raised burnished-gold concentric framing rings matching the reference courtyard
+    for (const [r, w, h] of [
+      [8.0, 0.48, 0.12],
+      [18.5, 0.42, 0.08],
+      [39.5, 0.52, 0.1],
+      [53.5, 0.72, 0.14],
     ]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + w, 56).rotateX(-Math.PI / 2), mat);
-      ring.position.set(cx, cy + 0.19, cz);
+      const curb = new THREE.Mesh(
+        new THREE.CylinderGeometry(r + w, r + w, h, 56, 1, true),
+        this.mat.burnishedGold
+      );
+      curb.position.set(cx, cy + 0.16 + h * 0.5, cz);
+      this.group.add(curb);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + w, 56).rotateX(-Math.PI / 2), this.mat.burnishedGold);
+      ring.position.set(cx, cy + 0.16 + h, cz);
       ring.receiveShadow = true;
       this.group.add(ring);
     }
 
-    // Center royal sun-compass star medallion
-    const compass = new THREE.Mesh(new THREE.CircleGeometry(7.5, 24).rotateX(-Math.PI / 2), this.mat.runicFloor);
-    compass.position.set(cx, cy + 0.2, cz);
-    this.group.add(compass);
-
-    // Gold-bordered paved West-East main royal avenue & North-South axis
-    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(156, 0.14, 11.5), this.mat.ivoryMarble);
-    ewRoad.position.set(cx, cy + 0.11, cz);
-    ewRoad.receiveShadow = true;
-    this.group.add(ewRoad);
+    // Outer West & East gate approach runners (stop outside the sunburst plaza court so it stays clean)
     for (const s of [-1, 1]) {
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(156, 0.16, 0.75), this.mat.burnishedGold);
-      trim.position.set(cx, cy + 0.12, cz + s * 6.0);
-      this.group.add(trim);
-    }
-
-    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.14, 118), this.mat.ivoryMarble);
-    nsRoad.position.set(cx, cy + 0.11, cz + 2);
-    nsRoad.receiveShadow = true;
-    this.group.add(nsRoad);
-    for (const s of [-1, 1]) {
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.16, 118), this.mat.burnishedGold);
-      trim.position.set(cx + s * 5.6, cy + 0.12, cz + 2);
-      this.group.add(trim);
+      const road = new THREE.Mesh(new THREE.BoxGeometry(24, 0.14, 11.2), this.mat.ivoryMarble);
+      road.position.set(cx + s * 66, cy + 0.11, cz);
+      road.receiveShadow = true;
+      this.group.add(road);
+      for (const zs of [-1, 1]) {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(24, 0.17, 0.65), this.mat.burnishedGold);
+        trim.position.set(cx + s * 66, cy + 0.12, cz + zs * 5.8);
+        this.group.add(trim);
+      }
     }
   }
 
@@ -293,16 +316,29 @@ export class GoldenKingdomBuilder {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 1.14, 0.35, 8, 24).rotateX(Math.PI / 2), this.mat.burnishedGold);
     rim.position.y = h + 3.6; g.add(rim);
 
-    // Pointed royal sapphire-blue tiled roof with burnished gold finial spire
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 1.38, h * 0.52, 16), this.mat.sapphireRoof);
-    roof.position.y = h + 3.5 + h * 0.26;
-    roof.castShadow = true;
-    g.add(roof);
-
-    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.42, 6.2, 8), this.mat.burnishedGold);
-    finial.position.y = h + 3.5 + h * 0.52 + 2.4; g.add(finial);
-    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), this.mat.sapphireCore);
-    orb.position.y = h + 3.5 + h * 0.52 + 5.6; g.add(orb);
+    // Ribbed burnished-gold dome on tall north bell towers; sapphire slate spire on south towers
+    if (h >= 34) {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.86, r * 0.92, 5.4, 16), this.mat.ivoryMarble);
+      drum.position.y = h + 6.1; drum.castShadow = true; g.add(drum);
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(r * 0.94, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        this.palaceAssets.goldDome
+      );
+      dome.position.y = h + 8.6; dome.castShadow = true; g.add(dome);
+      const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.36, 5.6, 8), this.mat.burnishedGold);
+      finial.position.y = h + 8.6 + r * 0.94 + 2.2; g.add(finial);
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), this.mat.sapphireCore);
+      orb.position.y = h + 8.6 + r * 0.94 + 5.2; g.add(orb);
+    } else {
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(r * 1.38, h * 0.52, 16), this.palaceAssets.sapphireRoof);
+      roof.position.y = h + 3.5 + h * 0.26;
+      roof.castShadow = true;
+      g.add(roof);
+      const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.42, 6.2, 8), this.mat.burnishedGold);
+      finial.position.y = h + 3.5 + h * 0.52 + 2.4; g.add(finial);
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), this.mat.sapphireCore);
+      orb.position.y = h + 3.5 + h * 0.52 + 5.6; g.add(orb);
+    }
 
     // Arched sapphire window slits on 4 cardinal sides
     for (let i = 0; i < 4; i++) {
@@ -389,6 +425,343 @@ export class GoldenKingdomBuilder {
     this._buildCornerWatchtower(cx + 66, cz + 64, 5.6, 30);
   }
 
+  /**
+   * 2-tier curved Roman-Gothic colonnade arcade wrapping the Sunburst Plaza,
+   * twin elevated aqueduct arcades flanking the Royal Palace, golden-domed bell towers,
+   * and misty distant waterfalls pouring through the north aqueduct arches.
+   */
+  _buildPalaceColonnadeAndAqueducts() {
+    const { cx, cz, cy } = this;
+    const arcadeGroup = new THREE.Group();
+    arcadeGroup.name = 'PalaceColonnadeAndAqueducts';
+    arcadeGroup.position.set(cx, cy, cz);
+
+    const bayCount = 32;
+    const R = 54.0;
+    const pierGeo = new THREE.BoxGeometry(1.5, 8.2, 2.2);
+    const upperPierGeo = new THREE.BoxGeometry(1.15, 6.4, 1.8);
+    const archGeo = new THREE.TorusGeometry(3.4, 0.42, 8, 16, Math.PI);
+    const upperArchGeo = new THREE.TorusGeometry(2.15, 0.3, 6, 12, Math.PI);
+    const capGeo = new THREE.BoxGeometry(9.6, 0.9, 2.9);
+    const railGeo = new THREE.BoxGeometry(9.4, 1.25, 0.85);
+    const bannerGeo = new THREE.PlaneGeometry(2.1, 4.8);
+
+    // Keep wide unobstructed openings for: West Gate, East Gate, Palace Stairs, South Overlook
+    for (let i = 0; i < bayCount; i++) {
+      const a = (i / bayCount) * Math.PI * 2;
+      const deg = ((a * 180) / Math.PI + 360) % 360;
+      // Three.js (cos(a), sin(a)): 0°=+X(East), 90°=+Z(South), 180°=-X(West), 270°=-Z(North/Palace)
+      if (deg < 16 || deg > 344) continue; // East Gate avenue
+      if (deg > 164 && deg < 196) continue; // West Gate avenue
+      if (deg > 236 && deg < 304) continue; // North Royal Palace & Stairs
+      if (deg > 68 && deg < 112) continue; // South Market / Sea Overlook
+
+      const bay = new THREE.Group();
+      bay.position.set(Math.cos(a) * R, 0, Math.sin(a) * R);
+      bay.rotation.y = -a + Math.PI * 0.5;
+
+      // Ground-floor ivory piers & arched vault
+      for (const s of [-1, 1]) {
+        const p = new THREE.Mesh(pierGeo, this.mat.ivoryMarble);
+        p.position.set(s * 3.8, 4.1, 0);
+        p.castShadow = true; p.receiveShadow = true;
+        bay.add(p);
+        this.colliders.push(p);
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.9, 2.6), this.mat.templeStone);
+        base.position.set(s * 3.8, 0.45, 0);
+        bay.add(base);
+      }
+      const lowerArch = new THREE.Mesh(archGeo, this.mat.ivoryMarble);
+      lowerArch.position.set(0, 4.9, 0);
+      bay.add(lowerArch);
+      const lowerTrim = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.14, 6, 16, Math.PI), this.mat.burnishedGold);
+      lowerTrim.position.set(0, 4.9, 1.0);
+      bay.add(lowerTrim);
+
+      // Mid cornice slab + balustrade rail
+      const midSlab = new THREE.Mesh(capGeo, this.mat.ivoryMarble);
+      midSlab.position.set(0, 8.65, 0);
+      midSlab.castShadow = true; midSlab.receiveShadow = true;
+      bay.add(midSlab);
+      const midGold = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.3, 3.1), this.mat.burnishedGold);
+      midGold.position.set(0, 9.15, 0);
+      bay.add(midGold);
+
+      const rail = new THREE.Mesh(railGeo, this.mat.ivoryMarble);
+      rail.position.set(0, 9.9, 0.95);
+      bay.add(rail);
+
+      // Upper loggia twin-arch gallery
+      for (const ux of [-4.1, 0, 4.1]) {
+        const up = new THREE.Mesh(upperPierGeo, this.mat.ivoryMarble);
+        up.position.set(ux, 12.4, 0);
+        up.castShadow = true;
+        bay.add(up);
+      }
+      for (const ax of [-2.05, 2.05]) {
+        const ua = new THREE.Mesh(upperArchGeo, this.mat.ivoryMarble);
+        ua.position.set(ax, 13.4, 0);
+        bay.add(ua);
+      }
+
+      // Top gilded cornice & parapet
+      const topCap = new THREE.Mesh(capGeo, this.mat.ivoryMarble);
+      topCap.position.set(0, 15.9, 0);
+      topCap.castShadow = true;
+      bay.add(topCap);
+      const topGold = new THREE.Mesh(new THREE.BoxGeometry(9.9, 0.38, 3.2), this.mat.burnishedGold);
+      topGold.position.set(0, 16.4, 0);
+      bay.add(topGold);
+
+      // Alternating royal sapphire-and-gold sunburst banners on inward piers
+      if (i % 2 === 0) {
+        const ban = new THREE.Mesh(bannerGeo, this.palaceAssets.banner);
+        ban.position.set(0, 11.4, 1.48);
+        bay.add(ban);
+      }
+
+      arcadeGroup.add(bay);
+    }
+
+    // Twin Monumental Elevated Aqueduct Arcades flanking the Royal Palace facade
+    for (const side of [-1, 1]) {
+      const aq = new THREE.Group();
+      aq.position.set(side * 42, 0, -52);
+      const aqSpans = 4;
+      const spanW = 11.0;
+      for (let k = 0; k <= aqSpans; k++) {
+        const px = (k - aqSpans * 0.5) * spanW;
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(2.6, 26, 3.4), this.mat.ivoryMarble);
+        pier.position.set(px, 13, 0);
+        pier.castShadow = true; pier.receiveShadow = true;
+        aq.add(pier);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.0, 4.0), this.mat.burnishedGold);
+        cap.position.set(px, 25.8, 0);
+        aq.add(cap);
+        if (k < aqSpans) {
+          const ax = px + spanW * 0.5;
+          const arch = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.72, 8, 18, Math.PI), this.mat.ivoryMarble);
+          arch.position.set(ax, 19.6, 0);
+          aq.add(arch);
+          const goldRim = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.18, 6, 18, Math.PI), this.mat.burnishedGold);
+          goldRim.position.set(ax, 19.6, 1.65);
+          aq.add(goldRim);
+        }
+      }
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(aqSpans * spanW + 4, 2.2, 4.2), this.mat.ivoryMarble);
+      deck.position.set(0, 26.8, 0);
+      deck.castShadow = true;
+      aq.add(deck);
+      const deckTrim = new THREE.Mesh(new THREE.BoxGeometry(aqSpans * spanW + 4.4, 0.48, 4.5), this.mat.burnishedGold);
+      deckTrim.position.set(0, 28.1, 0);
+      aq.add(deckTrim);
+
+      // Golden-domed bell tower anchoring outer wing of each aqueduct
+      const tower = new THREE.Group();
+      tower.position.set(side * (aqSpans * spanW * 0.5 + 1.5), 0, 0);
+      const tBase = new THREE.Mesh(new THREE.BoxGeometry(7.2, 18, 7.2), this.mat.citadelMasonry);
+      tBase.position.y = 9; tower.add(tBase);
+      const tShaft = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 18, 14), this.mat.ivoryMarble);
+      tShaft.position.y = 26; tShaft.castShadow = true; tower.add(tShaft);
+      const tBand = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.25, 6, 18).rotateX(Math.PI / 2), this.mat.burnishedGold);
+      tBand.position.y = 35; tower.add(tBand);
+      const tDome = new THREE.Mesh(
+        new THREE.SphereGeometry(3.45, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        this.palaceAssets.goldDome
+      );
+      tDome.position.y = 35.2; tDome.castShadow = true; tower.add(tDome);
+      const tFinial = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.28, 4.4, 8), this.mat.burnishedGold);
+      tFinial.position.y = 40.4; tower.add(tFinial);
+      aq.add(tower);
+
+      arcadeGroup.add(aq);
+    }
+
+    // Distant North Cliff Backdrop & Misty Cascading Waterfalls behind the aqueduct arches
+    const cliffSpecs = [
+      { x: -58, z: -78, w: 38, h: 48, d: 18, wfX: -48, wfW: 16 },
+      { x: -28, z: -84, w: 30, h: 44, d: 16, wfX: -28, wfW: 12 },
+      { x: 58, z: -78, w: 38, h: 48, d: 18, wfX: 48, wfW: 16 },
+      { x: 28, z: -84, w: 30, h: 44, d: 16, wfX: 28, wfW: 12 },
+    ];
+    for (const cf of cliffSpecs) {
+      const cliff = new THREE.Mesh(
+        new THREE.CylinderGeometry(cf.w * 0.44, cf.w * 0.56, cf.h, 8).scale(1.0, 1.0, cf.d / cf.w),
+        this.mat.templeStone
+      );
+      cliff.position.set(cf.x, cf.h * 0.42, cf.z);
+      arcadeGroup.add(cliff);
+
+      const wf = new THREE.Mesh(
+        new THREE.PlaneGeometry(cf.wfW, cf.h * 0.85),
+        this.palaceAssets.cliffWaterfall
+      );
+      wf.position.set(cf.wfX, cf.h * 0.4, cf.z + cf.d * 0.46);
+      wf.renderOrder = 2;
+      arcadeGroup.add(wf);
+    }
+
+    this.group.add(arcadeGroup);
+  }
+
+  /**
+   * Builds a sculpted gilded heraldic rearing steed crest ornament (low-poly faceted elegance)
+   * framing the central grand fountain pool rim.
+   */
+  _buildGoldenSteedStatue() {
+    const g = new THREE.Group();
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 1.6), this.mat.ivoryMarble);
+    plinth.position.y = 0.375;
+    g.add(plinth);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.25, 8).rotateX(Math.PI * 0.28), this.mat.burnishedGold);
+    body.position.set(0, 1.35, 0.05);
+    g.add(body);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.78, 8).rotateX(-0.35), this.mat.burnishedGold);
+    neck.position.set(0, 2.0, 0.42);
+    g.add(neck);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.52, 6).rotateX(Math.PI * 0.58), this.mat.burnishedGold);
+    head.position.set(0, 2.28, 0.68);
+    g.add(head);
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 0.55), this.mat.goldTrim);
+      wing.position.set(s * 0.3, 1.85, -0.05);
+      wing.rotation.z = s * -0.45;
+      wing.rotation.x = -0.3;
+      g.add(wing);
+    }
+    return g;
+  }
+
+  /**
+   * Builds the Hero Central 3-Tier Celestial Fountain + 4 Symmetrical Satellite Fountains
+   * with shimmering turquoise basins, animated cyan-white geyser plumes & falling curtains.
+   */
+  _buildGrandPlazaFountains() {
+    const { cx, cz, cy } = this;
+
+    const addFountain = (fx, fz, radius, height, isHero = false) => {
+      const fg = new THREE.Group();
+      fg.position.set(fx, cy + 0.16, fz);
+
+      // Outer carved marble basin rim (collidable so player walks gracefully around)
+      const rim = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius + 0.45, radius + 0.72, 0.92, 32),
+        this.mat.ivoryMarble
+      );
+      rim.position.y = 0.46;
+      rim.castShadow = true; rim.receiveShadow = true;
+      fg.add(rim);
+      this.colliders.push(rim);
+
+      const goldLip = new THREE.Mesh(
+        new THREE.TorusGeometry(radius + 0.25, 0.2, 8, 36).rotateX(Math.PI / 2),
+        this.mat.burnishedGold
+      );
+      goldLip.position.y = 0.92;
+      fg.add(goldLip);
+
+      // Shimmering animated turquoise pool surface
+      const pool = new THREE.Mesh(
+        new THREE.CircleGeometry(radius, 36).rotateX(-Math.PI / 2),
+        this.palaceAssets.aquaBasin
+      );
+      pool.position.y = 0.89;
+      pool.renderOrder = 1;
+      fg.add(pool);
+
+      // Multi-tiered scalloped pedestal bowls
+      const tiers = isHero
+        ? [[1.15, 3.85, 2.2], [0.78, 2.45, 4.15], [0.46, 1.2, 5.95]]
+        : [[0.56, 1.85, 1.9], [0.34, 0.98, 3.35]];
+      const pedH = isHero ? 6.2 : 3.55;
+      const ped = new THREE.Mesh(
+        new THREE.CylinderGeometry(isHero ? 0.55 : 0.35, isHero ? 1.55 : 0.92, pedH, 16),
+        this.mat.ivoryMarble
+      );
+      ped.position.y = pedH * 0.5 + 0.6;
+      ped.castShadow = true;
+      fg.add(ped);
+
+      for (const [innerR, outerR, ty] of tiers) {
+        const bowl = new THREE.Mesh(
+          new THREE.LatheGeometry([
+            new THREE.Vector2(innerR * 0.7, 0),
+            new THREE.Vector2(outerR * 0.82, 0.16),
+            new THREE.Vector2(outerR, 0.45),
+            new THREE.Vector2(outerR * 0.96, 0.56),
+          ], 24),
+          this.mat.ivoryMarble
+        );
+        bowl.position.y = ty;
+        bowl.castShadow = true;
+        fg.add(bowl);
+
+        const trim = new THREE.Mesh(
+          new THREE.TorusGeometry(outerR, 0.1, 6, 28).rotateX(Math.PI / 2),
+          this.mat.burnishedGold
+        );
+        trim.position.y = ty + 0.52;
+        fg.add(trim);
+
+        // Cascading animated water curtain pouring off each bowl rim
+        const dropH = Math.max(1.2, ty - 0.82);
+        const curtain = new THREE.Mesh(
+          new THREE.CylinderGeometry(outerR * 0.98, outerR * 1.18, dropH, 24, 1, true),
+          this.palaceAssets.fountainCurtain
+        );
+        curtain.position.y = ty - dropH * 0.5 + 0.42;
+        curtain.renderOrder = 3;
+        fg.add(curtain);
+      }
+
+      // Soaring luminous cyan-white vertical geyser plume
+      const plumeBaseY = isHero ? 6.4 : 3.7;
+      const plume = new THREE.Mesh(
+        new THREE.CylinderGeometry(isHero ? 0.25 : 0.14, isHero ? 1.55 : 0.88, height, 18, 1, true),
+        this.palaceAssets.fountainPlume
+      );
+      plume.position.y = plumeBaseY + height * 0.5;
+      plume.renderOrder = 4;
+      fg.add(plume);
+
+      const core = new THREE.Mesh(
+        new THREE.ConeGeometry(isHero ? 0.72 : 0.42, height * 0.94, 14, 1, true),
+        this.palaceAssets.fountainPlume
+      );
+      core.position.y = plumeBaseY + height * 0.47;
+      core.renderOrder = 5;
+      fg.add(core);
+
+      // 4 gilded heraldic rearing steed crest ornaments around the hero fountain
+      if (isHero) {
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+          const steed = this._buildGoldenSteedStatue();
+          steed.position.set(Math.cos(ang) * (radius - 1.55), 0.78, Math.sin(ang) * (radius - 1.55));
+          steed.rotation.y = Math.atan2(Math.cos(ang), Math.sin(ang));
+          fg.add(steed);
+        }
+      }
+
+      this.group.add(fg);
+    };
+
+    // Hero Grand Central Celestial Fountain
+    addFountain(cx, cz, 7.2, 13.5, true);
+
+    // 4 Symmetrical Satellite Courtyard Fountains (clear of stairs, sanctuary, barracks & market)
+    const satellites = [
+      [cx - 23, cz - 14], // NW
+      [cx + 23, cz - 14], // NE
+      [cx - 23, cz + 14], // SW
+      [cx + 20, cz + 14], // SE (leaves wide gap before Seraphina's Barracks)
+    ];
+    for (const [sx, sz] of satellites) {
+      addFountain(sx, sz, 3.1, 7.8, false);
+    }
+  }
+
   _buildCentralSovereignKeep() {
     const { cx, cz, cy, keepElevation } = this;
     const dais = new THREE.Group();
@@ -423,10 +796,9 @@ export class GoldenKingdomBuilder {
     royalSeal.position.set(0, keepElevation + 0.1, -36);
     dais.add(royalSeal);
 
-    // Wide Grand Marble Staircase facing south toward plaza (z = -14 -> -26)
+    // Wide Grand Marble Staircase facing south toward the central fountain plaza (z = -14 -> -26)
     const steps = 12;
     for (let i = 0; i < steps; i++) {
-      const t = i / steps;
       const sh = (i + 1) * (keepElevation / steps);
       const sz = -14.5 - i * (12 / steps);
       const step = new THREE.Mesh(
@@ -443,16 +815,89 @@ export class GoldenKingdomBuilder {
       bal.position.set(s * 8.1, keepElevation * 0.5, -20.5);
       bal.rotation.x = 0.28;
       bal.castShadow = true; dais.add(bal);
+      const railCap = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.26, 13.8), this.mat.burnishedGold);
+      railCap.position.set(s * 8.1, keepElevation * 0.5 + 2.42, -20.5);
+      railCap.rotation.x = 0.28;
+      dais.add(railCap);
       this._addBrazierAt(cx + s * 8.2, cy, cz - 13.8, 'gold', true, 1.05);
       this._addBrazierAt(cx + s * 8.2, cy + keepElevation, cz - 27.5, 'sapphire', true, 0.95);
     }
 
-    // Towering Royal Palace Keep Facade behind King Aldric (z = -52)
-    const keepBody = new THREE.Mesh(new THREE.BoxGeometry(30, 26, 13), this.mat.ivoryMarble);
-    keepBody.position.set(0, keepElevation + 13, -52);
+    // ─── HERO GOTHIC-IMPERIAL ROYAL PALACE FACADE ─────────────────────────────
+    // Central main nave body
+    const keepBody = new THREE.Mesh(new THREE.BoxGeometry(30, 25, 14), this.mat.ivoryMarble);
+    keepBody.position.set(0, keepElevation + 12.5, -52);
     keepBody.castShadow = true; keepBody.receiveShadow = true;
     dais.add(keepBody);
     this.colliders.push(keepBody);
+
+    // Lower ornate horizontal gold string-courses & recessed sapphire lancet windows
+    for (const wy of [12.5, 22.5]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(31.2, 0.65, 14.8), this.mat.burnishedGold);
+      band.position.set(0, keepElevation + wy, -52);
+      dais.add(band);
+    }
+    for (const wx of [-10.5, -6.5, 6.5, 10.5]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.8, 6.4, 0.5), this.mat.sapphireGlowSoft);
+      win.position.set(wx, keepElevation + 17.5, -44.85);
+      dais.add(win);
+      const winArch = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.16, 6, 12, Math.PI), this.mat.burnishedGold);
+      winArch.position.set(wx, keepElevation + 20.6, -44.8);
+      dais.add(winArch);
+    }
+
+    // Side pitched royal sapphire-slate wings extending behind main facade
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(16, 19, 12), this.mat.ivoryMarble);
+      wing.position.set(s * 22, keepElevation + 9.5, -53);
+      wing.castShadow = true; wing.receiveShadow = true;
+      dais.add(wing);
+      const wingRoof = new THREE.Mesh(
+        new THREE.ConeGeometry(11.4, 8.2, 4).rotateY(Math.PI / 4).scale(1.18, 1.0, 0.92),
+        this.palaceAssets.sapphireRoof
+      );
+      wingRoof.position.set(s * 22, keepElevation + 23.0, -53);
+      wingRoof.castShadow = true;
+      dais.add(wingRoof);
+      const wingRidge = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.45, 0.45), this.mat.burnishedGold);
+      wingRidge.position.set(s * 22, keepElevation + 26.8, -53);
+      dais.add(wingRidge);
+    }
+
+    // Pointed Gothic Entrance Gable Portal with golden tracery & rosette window
+    const gable = new THREE.Mesh(new THREE.BoxGeometry(13.2, 18.5, 4.8), this.mat.ivoryMarble);
+    gable.position.set(0, keepElevation + 9.25, -45.2);
+    gable.castShadow = true;
+    dais.add(gable);
+    const gableRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(9.6, 10.2, 3).scale(0.95, 1.0, 0.48),
+      this.palaceAssets.sapphireRoof
+    );
+    gableRoof.position.set(0, keepElevation + 23.2, -44.8);
+    gableRoof.rotation.y = Math.PI * 0.5;
+    gableRoof.castShadow = true;
+    dais.add(gableRoof);
+    const gableTrim = new THREE.Mesh(
+      new THREE.ConeGeometry(9.8, 10.4, 3).scale(0.96, 1.0, 0.52),
+      this.mat.burnishedGold
+    );
+    gableTrim.position.set(0, keepElevation + 23.0, -44.2);
+    gableTrim.rotation.y = Math.PI * 0.5;
+    gableTrim.scale.set(0.92, 0.96, 0.14);
+    dais.add(gableTrim);
+
+    // Grand recessed golden portal arch behind the Sovereign Throne
+    for (const [r, tube, zOff] of [[4.2, 0.58, -42.7], [3.15, 0.3, -42.85]]) {
+      const pArch = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 10, 24, Math.PI), this.mat.burnishedGold);
+      pArch.position.set(0, keepElevation + 6.8, zOff);
+      dais.add(pArch);
+    }
+    const rosette = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.28, 8, 24), this.mat.burnishedGold);
+    rosette.position.set(0, keepElevation + 15.8, -42.65);
+    dais.add(rosette);
+    const rosetteGlass = new THREE.Mesh(new THREE.CircleGeometry(2.15, 24), this.mat.sapphireGlowSoft);
+    rosetteGlass.position.set(0, keepElevation + 15.8, -42.72);
+    dais.add(rosetteGlass);
 
     // Fluted colonnade arcade framing the throne pavilion
     for (const ox of [-12, -6, 6, 12]) {
@@ -464,29 +909,62 @@ export class GoldenKingdomBuilder {
     lintel.position.set(0, keepElevation + 12.8, -44);
     dais.add(lintel);
 
-    // Towering Golden Ribbed Sovereign Dome visible from Sacred Lands & Ashen Frontier!
-    const domeDrum = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 9.4, 9, 24), this.mat.citadelMasonry);
-    domeDrum.position.set(0, keepElevation + 30, -52);
+    // Monumental Central Tall Windowed Drum & Ribbed Burnished-Gold Imperial Dome!
+    const domeBase = new THREE.Mesh(new THREE.CylinderGeometry(11.0, 11.8, 3.8, 24), this.mat.ivoryMarble);
+    domeBase.position.set(0, keepElevation + 26.8, -52);
+    dais.add(domeBase);
+    const domeDrum = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 10.2, 10.5, 24), this.mat.ivoryMarble);
+    domeDrum.position.set(0, keepElevation + 33.4, -52);
     domeDrum.castShadow = true; dais.add(domeDrum);
+    for (let i = 0; i < 8; i++) {
+      const wa = (i / 8) * Math.PI * 2;
+      const dw = new THREE.Mesh(new THREE.BoxGeometry(1.5, 5.2, 0.5), this.mat.sapphireGlowSoft);
+      dw.position.set(Math.sin(wa) * 9.85, keepElevation + 33.4, -52 + Math.cos(wa) * 9.85);
+      dw.rotation.y = wa;
+      dais.add(dw);
+    }
+    const drumGold = new THREE.Mesh(new THREE.TorusGeometry(10.0, 0.42, 8, 32).rotateX(Math.PI / 2), this.mat.burnishedGold);
+    drumGold.position.set(0, keepElevation + 38.6, -52);
+    dais.add(drumGold);
 
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(9.2, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), this.mat.burnishedGold);
-    dome.position.set(0, keepElevation + 34, -52);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(10.1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      this.palaceAssets.goldDome
+    );
+    dome.position.set(0, keepElevation + 38.6, -52);
     dome.castShadow = true; dais.add(dome);
 
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.72, 14, 10), this.mat.burnishedGold);
-    spire.position.set(0, keepElevation + 48, -52); dais.add(spire);
-    const crownGem = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), this.mat.sapphireCore);
-    crownGem.position.set(0, keepElevation + 55.2, -52); dais.add(crownGem);
+    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.15, 4.4, 12), this.mat.ivoryMarble);
+    lantern.position.set(0, keepElevation + 49.4, -52); dais.add(lantern);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(2.3, 4.2, 12), this.palaceAssets.goldDome);
+    lanternCap.position.set(0, keepElevation + 53.6, -52); dais.add(lanternCap);
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.48, 8.8, 8), this.mat.burnishedGold);
+    spire.position.set(0, keepElevation + 59.0, -52); dais.add(spire);
+    const crownGem = new THREE.Mesh(new THREE.OctahedronGeometry(1.05, 0), this.mat.sapphireCore);
+    crownGem.position.set(0, keepElevation + 63.8, -52); dais.add(crownGem);
 
-    // Twin flanking sapphire-roofed palace spires
+    // 4 sharp gold-tipped Gothic turret spires clustering around the central golden dome
+    for (const [tx, tz] of [[-11.5, -47], [11.5, -47], [-11.5, -57], [11.5, -57]]) {
+      const tur = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.25, 28, 12), this.mat.ivoryMarble);
+      tur.position.set(tx, keepElevation + 19, tz);
+      tur.castShadow = true; dais.add(tur);
+      const tBand = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.2, 6, 14).rotateX(Math.PI / 2), this.mat.burnishedGold);
+      tBand.position.set(tx, keepElevation + 33, tz); dais.add(tBand);
+      const tSpire = new THREE.Mesh(new THREE.ConeGeometry(2.35, 11.5, 12), this.palaceAssets.goldDome);
+      tSpire.position.set(tx, keepElevation + 38.8, tz); tSpire.castShadow = true; dais.add(tSpire);
+    }
+
+    // Twin flanking ivory towers with deep sapphire-slate roofs & gold spire tips
     for (const s of [-1, 1]) {
       const tShaft = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 36, 14), this.mat.ivoryMarble);
-      tShaft.position.set(s * 16.5, keepElevation + 18, -52);
+      tShaft.position.set(s * 16.8, keepElevation + 18, -52);
       tShaft.castShadow = true; dais.add(tShaft);
       this.colliders.push(tShaft);
-      const tRoof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 14, 14), this.mat.sapphireRoof);
-      tRoof.position.set(s * 16.5, keepElevation + 43, -52);
+      const tRoof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 14.5, 14), this.palaceAssets.sapphireRoof);
+      tRoof.position.set(s * 16.8, keepElevation + 43.2, -52);
       tRoof.castShadow = true; dais.add(tRoof);
+      const tTip = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.3, 4.2, 8), this.mat.burnishedGold);
+      tTip.position.set(s * 16.8, keepElevation + 52.0, -52); dais.add(tTip);
       this._queueBanner(cx + s * 10.5, cy + keepElevation + 21, cz - 45.2, 0, 1.15, 1.85);
     }
 
@@ -723,10 +1201,10 @@ export class GoldenKingdomBuilder {
   _buildMarketSquare() {
     // Living Fantasy Market Square in south plaza with cloth canopies, crates, barrels & lanterns
     const stalls = [
-      { x: -45, z: 30, ry: 0.2, mat: this.mat.marketClothBlue },
-      { x: -24, z: 31, ry: -0.25, mat: this.mat.marketClothCrimson },
-      { x: -46, z: 46, ry: 0.45, mat: this.mat.royalFabric },
-      { x: -22, z: 46, ry: -0.4, mat: this.mat.marketClothBlue },
+      { x: -55, z: 32, ry: 0.95, mat: this.mat.marketClothBlue },
+      { x: -15, z: 32, ry: -0.95, mat: this.mat.marketClothCrimson },
+      { x: -54, z: 44, ry: 1.1, mat: this.mat.royalFabric },
+      { x: -16, z: 44, ry: -1.1, mat: this.mat.marketClothBlue },
     ];
     for (const st of stalls) {
       const sg = new THREE.Group();
@@ -979,6 +1457,7 @@ export class GoldenKingdomBuilder {
   }
 
   updateWater(dt) {
+    this._palaceTimeUniform.value += dt;
     for (const w of this.waterMeshes) {
       if (w?.material?.uniforms?.time) {
         w.material.uniforms.time.value += dt * 0.55;
@@ -1051,6 +1530,7 @@ export class GoldenKingdomBuilder {
   }
 
   update(dt, elapsedSec) {
+    this._palaceTimeUniform.value = elapsedSec;
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       n.hips.position.y = 1.05 + Math.sin(elapsedSec * 1.8 + i) * 0.025;

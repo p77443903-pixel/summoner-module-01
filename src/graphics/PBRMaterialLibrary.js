@@ -1641,13 +1641,17 @@ export class PBRMaterialLibrary {
           vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.34, h));
           col = mix(col, uZenith, smoothstep(0.28, 0.92, h));
 
-          // Subtle twinkling twilight stars visible in dark biomes (Ashen/Demon)
-          float darkness = 1.0 - smoothstep(0.14, 0.38, dot(uZenith, vec3(0.2126, 0.7152, 0.0722)));
+          // Subtle twinkling circular pinpoint stars visible ONLY in dark linear-space biomes (Ashen/Demon)
+          float zenithLum = dot(uZenith, vec3(0.2126, 0.7152, 0.0722));
+          float darkness = 1.0 - smoothstep(0.012, 0.048, zenithLum);
           if (h > 0.08 && darkness > 0.05) {
-            vec2 sc = floor(dir.xz / max(h, 0.12) * 42.0);
-            float sh = hash2(sc);
-            float star = step(0.989, sh) * (0.65 + 0.35 * sin(uTime * 2.4 + sh * 62.8));
-            col += vec3(0.92, 0.95, 1.0) * star * darkness * smoothstep(0.08, 0.35, h) * 0.95;
+            vec2 gp = dir.xz / max(h, 0.14) * 72.0;
+            vec2 cell = floor(gp);
+            vec2 f = fract(gp) - 0.5;
+            float sh = hash2(cell);
+            float dotMask = smoothstep(0.18, 0.03, length(f));
+            float star = step(0.986, sh) * dotMask * (0.65 + 0.35 * sin(uTime * 2.4 + sh * 62.8));
+            col += vec3(0.92, 0.95, 1.0) * star * darkness * smoothstep(0.08, 0.35, h) * 1.1;
           }
 
           // Layered billowing FBM clouds with sun-facing silver lining & shaded base

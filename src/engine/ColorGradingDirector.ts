@@ -262,16 +262,14 @@ export const BIOME_PRESETS: Record<BiomeId, GradingState> = {
     vignetteOffset: 0.36, vignetteDarkness: 0.38,
   }),
 
-  /** Volcanic Crimson Cinematography — charcoal fill, magma rim, crimson-gold. */
+  /** Volcanic Crimson-Violet Cinematography — brooding plum sky, magma rim, visible Fortress silhouette. */
   demonFortress: buildPreset({
-    sunColor: 0xff6a33, sunIntensity: 1.2, sunPos: [-75, 24, -55],
-    // Obsidian-charcoal ambient fill — deliberately NOT #000000 so fortress
-    // pillars and bosses stay clearly visible.
-    hemiSky: 0x3a2a31, hemiGround: 0x1e1519, hemiIntensity: 0.6,
-    rimColor: 0xff4e1a, rimIntensity: 2.2, rimPos: [-55, 48, -85],
-    fogColor: 0x261114, fogDensity: 0.0058, fogNear: 22, fogFar: 95,
-    exposure: 1.05, bloomIntensity: 0.72, bloomThreshold: 0.82,
-    brightness: 0.045, contrast: 0.10, saturation: 0.16,
+    sunColor: 0xff6236, sunIntensity: 1.65, sunPos: [85, 36, -15],
+    hemiSky: 0x663654, hemiGround: 0x2b111c, hemiIntensity: 0.85,
+    rimColor: 0xff3b24, rimIntensity: 2.1, rimPos: [65, 52, -45],
+    fogColor: 0x1e0914, fogDensity: 0.0028, fogNear: 48, fogFar: 190,
+    exposure: 1.06, bloomIntensity: 0.76, bloomThreshold: 0.84,
+    brightness: 0.04, contrast: 0.14, saturation: 0.22,
     vignetteOffset: 0.34, vignetteDarkness: 0.42,
   }),
 };

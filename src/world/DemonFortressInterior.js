@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { WORLD_LANDMARKS } from './WorldTerrain.js';
+import {
+  createObsidianBasaltMaterial,
+  createDemonBannerMaterial,
+} from '../graphics/DemonRealmAssets.js';
 
 /**
  * SUMMONER — Module 01: 6 Distinct Gothic Dark-Fantasy Demon Fortress Zones (Pass C Upgrade)
@@ -9,7 +13,7 @@ import { WORLD_LANDMARKS } from './WorldTerrain.js';
  *  3. Soul Prison / Overlook  (X: 368..402, Z: -30.. -2) — Suspended iron cages, wisps (Boss: Abyssal Dragon overlook!)
  *  4. Ritual Chamber          (X: 402..430, Z: -26.. -4) — Circular obsidian summoning dais (Boss: Soul Matriarch)
  *  5. Royal Treasure Vault    (X: 402..430, Z:  +6..+28) — Cursed gold piles & mythic hoard chest
- *  6. Throne Hall             (X: 430..470, Z: -24..+24) — Vaulted obsidian cathedral, Demon Throne, crimson-vs-sapphire rim (Boss: Final Demon Lord)
+ *  6. Throne Hall             (X: 430..470, Z: -24..+24) — Vaulted obsidian cathedral, Demon Throne, crimson lancet windows (Boss: Final Demon Lord)
  */
 
 export class DemonFortressInterior {
@@ -35,6 +39,9 @@ export class DemonFortressInterior {
     this.throneIntact = true;
     this.cages = [];
 
+    this._basalt = createObsidianBasaltMaterial(2, 2, false);
+    this._veinedBasalt = createObsidianBasaltMaterial(2, 2, true);
+    this._demonBanner = createDemonBannerMaterial();
     this._crimsonGlow = new THREE.MeshStandardMaterial({
       color: 0x7f1d1d, emissive: 0xdc2626, emissiveIntensity: 1.85, roughness: 0.3, toneMapped: false,
     });
@@ -110,31 +117,31 @@ export class DemonFortressInterior {
   }
 
   _buildFloorZones() {
-    this._addSlab(151, 0, 26, 26, this.mat.obsidianRock);   // 1. Demon King's Gate
+    this._addSlab(151, 0, 26, 26, this._basalt);            // 1. Demon King's Gate
     this._addSlab(181, 12, 34, 30, this.mat.ashRock);       // 2. Bloodstone Courtyard
-    this._addSlab(181, -17, 34, 26, this.mat.obsidianRock); // 3. Soul Prison / Dragon Spire Overlook
-    this._addSlab(212, -15, 28, 22, this.mat.obsidianRock); // 4. Ritual Chamber
-    this._addSlab(212, 17, 28, 22, this.mat.obsidianRock);  // 5. Royal Treasure Vault
-    this._addSlab(246, 0, 40, 44, this.mat.obsidianMagma);  // 6. Throne Hall (glowing lava-veined floor!)
+    this._addSlab(181, -17, 34, 26, this._basalt);          // 3. Soul Prison / Dragon Spire Overlook
+    this._addSlab(212, -15, 28, 22, this._basalt);          // 4. Ritual Chamber
+    this._addSlab(212, 17, 28, 22, this._basalt);           // 5. Royal Treasure Vault
+    this._addSlab(246, 0, 40, 44, this._veinedBasalt);      // 6. Throne Hall (carved ember-veined basalt!)
 
-    // Gothic connector threshold strips (obsidian stonework — no flat yellow/gold slabs)
+    // Gothic connector threshold strips
     this._addSlab(164, 4, 6, 10, this.mat.darkIron);
     this._addSlab(181, -3, 10, 6, this.mat.darkIron);
     this._addSlab(198, -15, 6, 10, this.mat.darkIron);
-    this._addSlab(198, 17, 6, 10, this.mat.obsidianRock);
+    this._addSlab(198, 17, 6, 10, this._basalt);
     this._addSlab(226, -8, 6, 10, this.mat.darkIron);
-    this._addSlab(226, 12, 6, 10, this.mat.obsidianRock);
+    this._addSlab(226, 12, 6, 10, this._basalt);
   }
 
   _buildWallsAndHiddenPassages() {
     // Outer fortress perimeter walls (all registered in static BVH!)
-    this._addWall(181, -30, 36, 12, 2.2);
-    this._addWall(212, -27, 28, 12, 2.2);
-    this._addWall(181, 28, 36, 12, 2.2);
-    this._addWall(212, 29, 28, 12, 2.2);
-    this._addWall(246, -23, 40, 16, 2.4, this.mat.obsidianMagma);
-    this._addWall(246, 23, 40, 16, 2.4, this.mat.obsidianMagma);
-    this._addWall(266, 0, 2.4, 18, 46, this.mat.obsidianMagma);
+    this._addWall(181, -30, 36, 14, 2.2, this._basalt);
+    this._addWall(212, -27, 28, 14, 2.2, this._basalt);
+    this._addWall(181, 28, 36, 14, 2.2, this._basalt);
+    this._addWall(212, 29, 28, 14, 2.2, this._basalt);
+    this._addWall(246, -23, 40, 20, 2.4, this._veinedBasalt);
+    this._addWall(246, 23, 40, 20, 2.4, this._veinedBasalt);
+    this._addWall(266, 0, 2.4, 22, 46, this._veinedBasalt);
 
     // Concealed Cracked Obsidian Flank Wall (pure dark textured obsidian; only the sapphire rune sigil glows!)
     const flankWall = this._addWall(164, -15, 1.8, 7.6, 8.5, this.mat.obsidianRock);
@@ -325,33 +332,50 @@ export class DemonFortressInterior {
   }
 
   _buildZone6ThroneHall() {
-    // Grand vaulted obsidian cathedral with cracked pillars & crimson-vs-sapphire rim lighting!
+    // Grand vaulted obsidian cathedral with cracked pillars, banners & crimson lancet windows!
     for (const [px, pz] of [[236, -12], [236, 12], [254, -12], [254, 12]]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 15, 8), this.mat.obsidianMagma);
-      p.position.set(px, this.floorY + 7.5, pz);
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 16, 8), this._veinedBasalt);
+      p.position.set(px, this.floorY + 8, pz);
       this.group.add(p);
       this.colliders.push(p);
       this.destructiblePillars.push(p);
+
+      // Tattered crimson banner hanging from each cathedral pillar
+      const ban = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 6.2), this._demonBanner);
+      ban.position.set(px, this.floorY + 10.5, pz + (pz < 0 ? 1.75 : -1.75));
+      this.group.add(ban);
+
       // Vaulted gothic overhead rib arch connecting North <-> South pillars
       if (pz < 0) {
-        const rib = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.85, 8, 20, Math.PI).rotateY(Math.PI / 2), this.mat.obsidianRock);
-        rib.position.set(px, this.floorY + 14.5, 0);
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.85, 8, 20, Math.PI).rotateY(Math.PI / 2), this._basalt);
+        rib.position.set(px, this.floorY + 15.2, 0);
         this.group.add(rib);
       }
+    }
+
+    // Towering crimson glowing Gothic lancet windows behind the Demon Throne
+    for (const wz of [-14, -7, 0, 7, 14]) {
+      const winH = wz === 0 ? 14 : 10;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.45, winH, 2.2), this._crimsonGlow);
+      win.position.set(264.6, this.floorY + 5.5 + winH * 0.5, wz);
+      this.group.add(win);
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.28, 6, 12, Math.PI).rotateY(Math.PI / 2), this._basalt);
+      arch.position.set(264.5, this.floorY + 5.5 + winH, wz);
+      this.group.add(arch);
     }
 
     // Elevated Obsidian Demon Throne (shatters in Final Demon Lord Phase 3!)
     const throneGroup = new THREE.Group();
     throneGroup.position.set(259, this.floorY, 0);
-    const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.8, 1.35, 8), this.mat.obsidianRock);
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.8, 1.35, 8), this._basalt);
     dais.position.y = 0.68; throneGroup.add(dais);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.8, 4.0), this.mat.obsidianMagma);
-    back.position.set(1.2, 3.8, 0); throneGroup.add(back);
-    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.45, 3.2, 5), this.mat.obsidianMagma);
-    hornL.position.set(1.2, 7.6, -1.7); hornL.rotation.x = -0.35; throneGroup.add(hornL);
-    const hornR = hornL.clone(); hornR.position.z = 1.7; hornR.rotation.x = 0.35; throneGroup.add(hornR);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.45, 4.2), this.mat.burnishedGold);
-    trim.position.set(1.2, 6.8, 0); throneGroup.add(trim);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.6, 4.4), this._veinedBasalt);
+    back.position.set(1.2, 4.2, 0); throneGroup.add(back);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.8, 5), this._basalt);
+    hornL.position.set(1.2, 8.6, -1.9); hornL.rotation.x = -0.35; throneGroup.add(hornL);
+    const hornR = hornL.clone(); hornR.position.z = 1.9; hornR.rotation.x = 0.35; throneGroup.add(hornR);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.48, 4.6), this._crimsonGlow);
+    trim.position.set(1.2, 7.6, 0); throneGroup.add(trim);
     this.group.add(throneGroup);
     this.obsidianThrone = throneGroup;
 

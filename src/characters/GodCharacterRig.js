@@ -554,6 +554,81 @@ export class GodCharacterRig {
     }
   }
 
+  /**
+   * Swap in a hero returned by loadHeroOrFallback('/models/god.glb') while
+   * preserving weapons, flowing GPU cape, ward shield, animations, and Covenant beams.
+   */
+  applyHeroModel(hero) {
+    if (!hero || !hero.root) return;
+    if (this.heroModel?.root) {
+      this.root.remove(this.heroModel.root);
+    }
+    if (this.bones.hips) {
+      this.bones.hips.visible = false;
+    }
+
+    this.heroModel = hero;
+    this.root.add(hero.root);
+
+    const hb = hero.bones || {};
+    if (hb.chest) {
+      // Attach flowing GPU cape to capeAnchor (or chest back fallback)
+      if (this.flowingCape?.mesh) {
+        if (hero.capeAnchor) {
+          hero.capeAnchor.add(this.flowingCape.mesh);
+          this.flowingCape.mesh.position.set(0, 0, 0);
+        } else {
+          hb.chest.add(this.flowingCape.mesh);
+          this.flowingCape.mesh.position.set(0, 0.4, -0.18);
+        }
+        this.flowingCape.mesh.rotation.set(0, Math.PI, 0);
+      }
+
+      // Preserve Divine Covenant chest core world socket & diagonal back scabbard
+      if (this.sockets.chestCore) {
+        hb.chest.add(this.sockets.chestCore);
+        this.sockets.chestCore.position.set(0, 0.31, 0.2);
+      }
+      if (this.sockets.backScabbard) {
+        hb.chest.add(this.sockets.backScabbard);
+        this.sockets.backScabbard.position.set(-0.04, 0.26, -0.19);
+      }
+    }
+
+    if (hb.hips) {
+      if (this.sockets.rightHolster) {
+        hb.hips.add(this.sockets.rightHolster);
+        this.sockets.rightHolster.position.set(0.22, -0.1, -0.02);
+      }
+      if (this.sockets.leftHolster) {
+        hb.hips.add(this.sockets.leftHolster);
+        this.sockets.leftHolster.position.set(-0.22, -0.1, -0.02);
+      }
+    }
+
+    if (hb.rightHandSocket) this.sockets.rightHand = hb.rightHandSocket;
+    if (hb.leftHandSocket) this.sockets.leftHand = hb.leftHandSocket;
+
+    // Remap bone table for GodAnimationController & CharacterPostureController
+    this.bones = {
+      hips: hb.hips || null,
+      spine: hb.torso || hb.chest || null,
+      chest: hb.chest || hb.torso || null,
+      neck: hb.neck || null,
+      head: hb.head || null,
+      leftShoulder: hb.leftArm || null,
+      rightShoulder: hb.rightArm || null,
+      leftElbow: null,
+      rightElbow: null,
+      leftHip: hb.leftLeg || null,
+      rightHip: hb.rightLeg || null,
+      leftKnee: null,
+      rightKnee: null,
+    };
+
+    this.setWeaponMode(this.activeWeapon);
+  }
+
   getChestCoreWorldPos(out = new THREE.Vector3()) {
     this.sockets.chestCore.getWorldPosition(out);
     return out;

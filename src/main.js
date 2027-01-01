@@ -9,6 +9,7 @@ import { QuarksVFXSystem } from './graphics/QuarksVFXSystem.js';
 import { PooledParticleDirector } from './engine/PooledParticleDirector.ts';
 import { CharacterPostureController } from './engine/CapeClothAndPosture.js';
 import { SwordTrailRibbon, CombatJuiceManager } from './engine/CombatJuiceVFX.js';
+import { loadHeroOrFallback } from './engine/GLBCharacterAdapter.js';
 import { RaycastCamera } from './core/RaycastCamera.js';
 import { CollisionWorld } from './core/CollisionWorld.js';
 import { CharacterPhysics } from './core/CharacterPhysics.js';
@@ -122,6 +123,14 @@ const godRig = new GodCharacterRig(materialLib, charMat);
 godRig.root.position.copy(playerPos);
 godRig.root.rotation.y = playerYaw;
 engine.scene.add(godRig.root);
+
+// Phase 3: Load optional sculpted /models/god.glb or fall back cleanly to Live Anime Face sculpted GOD
+let hero = null;
+let hurtExprTimer = 0;
+loadHeroOrFallback('/models/god.glb').then((loadedHero) => {
+  hero = loadedHero;
+  godRig.applyHeroModel(loadedHero);
+});
 
 // Load Blender 4.0 GLB pedestal via GLTFLoader + DRACOLoader
 let lobbyPedestal = null;
@@ -608,6 +617,7 @@ function animate(now) {
     sacredLands.update(dt, elapsedSec, worldState);
     goldenKingdom.update(dt, elapsedSec);
     animCtrl.update(dt, elapsedSec, 0);
+    hero?.update(dt);
     covenant.update(dt, elapsedSec, playerYaw, getGroundY, collisionWorld);
     quarksVfx.update(dt, playerPos);
     pooledParticles.update(dt);
@@ -750,6 +760,7 @@ function animate(now) {
         const rawBurn = activeLava ? 44 : 20;
         const burnDmg = animCtrl.isGuarding ? Math.round(rawBurn * 0.45) : rawBurn;
         const lethal = hud.applyHazardDamage(burnDmg, true);
+        hurtExprTimer = 0.5;
         quarksVfx.spawnLavaSparks(playerPos);
         quarksVfx.spawnFootFire(playerPos);
         pooledParticles.burst('ember', playerPos.x, playerPos.y + 0.35, playerPos.z, activeLava ? 8 : 4);
@@ -886,6 +897,16 @@ function animate(now) {
   quarksVfx.update(dt, playerPos);
   pooledParticles.update(dt);
   combatJuice.update(dt, playerPos.y);
+  if (hero) {
+    if (hurtExprTimer > 0) hurtExprTimer = Math.max(0, hurtExprTimer - dt);
+    if (hero.faceController) {
+      if (hurtExprTimer > 0) hero.faceController.setExpression('hurt');
+      else if (animCtrl.state === 'divine_power' || (animCtrl.state === 'sword_combo' && animCtrl.comboStep === 4)) hero.faceController.setExpression('ultimate');
+      else if (animCtrl.state === 'sword_combo' || animCtrl.state === 'pistol_fire' || animCtrl.state === 'defence') hero.faceController.setExpression('focus');
+      else hero.faceController.setExpression('neutral');
+    }
+    hero.update(dt);
+  }
   vfx.update(dt);
   engine.updateBiomeTransition(dt);
   engine.followShadowTarget(playerPos);
@@ -958,6 +979,13 @@ window.__SUMMONER_STAGE__ = {
     return s ? { ...s } : null;
   },
   getParticleStats: () => ({ ...pooledParticles.getStats() }),
+  getHeroStatus: () => (hero ? {
+    isGLB: !!hero.isGLB,
+    hasFaceRig: !!hero.faceController,
+    hasCapeAnchor: !!hero.capeAnchor,
+    expression: hero.faceController?.expression || null,
+    boneKeys: Object.keys(hero.bones || {}),
+  } : null),
   getLibrariesStatus: () => ({
     postprocessing: !!(engine.colorDirector || (engine.bloomPass && engine.smaaEffect && engine.vignetteEffect)),
     colorGradingDirector: !!engine.colorDirector,

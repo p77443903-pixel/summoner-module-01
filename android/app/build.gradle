@@ -7,8 +7,8 @@ android {
         applicationId "com.summoner.module01"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 8
-        versionName "3.5.0-army-gates"
+        versionCode 9
+        versionName "4.0.0-blender-realism"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

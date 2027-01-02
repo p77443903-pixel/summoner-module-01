@@ -173,8 +173,9 @@ export class FinalCovenantFinisher {
     this.waveMesh.visible = true;
     this.pillarMesh.scale.set(1, 1, 1);
     this.waveMesh.scale.setScalar(1);
-    if (cameraCtrl && cameraCtrl.addTrauma) {
-      cameraCtrl.addTrauma(0.65);
+    if (cameraCtrl) {
+      if (typeof cameraCtrl.addCameraTrauma === 'function') cameraCtrl.addCameraTrauma(0.65);
+      else if (typeof cameraCtrl.addTrauma === 'function') cameraCtrl.addTrauma(0.65);
     }
   }
 

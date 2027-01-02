@@ -108,6 +108,9 @@ export class SacredLandsBuilder {
     this.scene.add(this.group);
 
     this.colliders = [];
+    this.dynamicColliders = [];
+    this.onDynamicColliderRemoved = null;
+    this._templeGatesDetached = false;
     this.chests = [];
     this.plates = [];
     this.traps = [];
@@ -123,19 +126,41 @@ export class SacredLandsBuilder {
   }
 
   /**
-   * Smooth walk-up floor height for the elevated GOD Temple stylobate & East grand staircase
+   * Smooth walk-up floor height for the elevated GOD Temple stylobate (tiers 0-2),
+   * East grand staircase, Ancient Ruins terrace, and Guardian Grounds deck.
    */
   getElevatedFloorY(x, z, baseTerrainY) {
     const { x: tx, z: tz } = WORLD_LANDMARKS.godTemple;
     const ty = getTerrainHeight(tx, tz);
-    const topY = ty + 2.15;
+    // Tier top heights match CylinderGeometry(h=1.15) placed at t * 1.05 - 0.5
+    const tier0TopY = ty + 0.075;
+    const tier1TopY = ty + 1.125;
+    const topY = ty + 2.175;
     const dist = Math.hypot(x - tx, z - tz);
-    if (dist <= 19.6) return Math.max(baseTerrainY, topY);
-    // East grand staircase: x in [tx + 19.6, tx + 34.0], z in [tz - 7.5, tz + 7.5]
+    if (dist <= 20.1) return Math.max(baseTerrainY, topY);
+    // East grand staircase: x in [tx + 19.6, tx + 34.0], z in [tz - 7.8, tz + 7.8]
     if (x > tx + 19.6 && x <= tx + 34.0 && Math.abs(z - tz) <= 7.8) {
       const t = THREE.MathUtils.clamp((tx + 34.0 - x) / 14.4, 0, 1);
       return THREE.MathUtils.lerp(baseTerrainY, topY, t);
     }
+    // Lower stylobate tiers 1 and 0 around the temple perimeter
+    if (dist <= 22.3) return Math.max(baseTerrainY, tier1TopY);
+    if (dist <= 24.5) return Math.max(baseTerrainY, tier0TopY);
+
+    // Ancient Ruins amphitheater terrace (CylinderGeometry r=22.5, h=0.7 at y=0.05 -> top=+0.40)
+    const { x: rx, z: rz } = WORLD_LANDMARKS.ancientRuins;
+    if (Math.hypot(x - rx, z - rz) <= 22.5) {
+      const ry = getTerrainHeight(rx, rz);
+      return Math.max(baseTerrainY, ry + 0.40);
+    }
+
+    // Guardian Grounds stone deck (CylinderGeometry r=18.0, h=0.85 at y=0 -> top=+0.425)
+    const { x: gx, z: gz } = WORLD_LANDMARKS.guardianGrounds;
+    if (Math.hypot(x - gx, z - gz) <= 18.0) {
+      const gy = getTerrainHeight(gx, gz);
+      return Math.max(baseTerrainY, gy + 0.425);
+    }
+
     return baseTerrainY;
   }
 

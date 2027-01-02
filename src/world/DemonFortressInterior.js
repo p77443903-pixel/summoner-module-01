@@ -28,6 +28,7 @@ export class DemonFortressInterior {
 
     this.floorY = WORLD_LANDMARKS.fortressFloorY;
     this.xOffset = 204;
+    this._slabAABBs = [];
     this.colliders = [];
     this.dynamicColliders = [];
     this.onDynamicColliderRemoved = null;
@@ -37,6 +38,7 @@ export class DemonFortressInterior {
     this.secretWalls = [];
     this.interactables = [];
     this.throneIntact = true;
+    this.throneBackCollider = null;
     this.cages = [];
 
     this._basalt = createObsidianBasaltMaterial(2, 2, false);
@@ -79,11 +81,41 @@ export class DemonFortressInterior {
     this.secretWalls.forEach((sw) => { sw.pos.x += this.xOffset; });
   }
 
+  /**
+   * Returns exact fortress floor height strictly inside built slab footprints,
+   * including the elevated Ritual Chamber dais (+0.525m) and intact Throne dais (+1.35m).
+   * Returns -Infinity outside the fortress so terrain height is used there (B07, B09, N03).
+   */
+  getElevatedFloorY(x, z) {
+    // Zone 4 Ritual Chamber circular obsidian summoning dais (world 416, -15, r=9.6, top=+0.525)
+    if (Math.hypot(x - 416, z + 15) <= 9.6) {
+      return this.floorY + 0.525;
+    }
+    // Zone 6 Obsidian Throne dais (world 463, 0, r=4.8, top=+1.35 while intact)
+    if (this.throneIntact && Math.hypot(x - 463, z) <= 4.8) {
+      return this.floorY + 1.35;
+    }
+    for (let i = 0; i < this._slabAABBs.length; i++) {
+      const s = this._slabAABBs[i];
+      if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
+        return this.floorY;
+      }
+    }
+    return -Infinity;
+  }
+
   _addSlab(x, z, w, d, mat = this.mat.obsidianRock) {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.85, d), mat);
     slab.position.set(x, this.floorY - 0.42, z);
     slab.receiveShadow = true;
     this.group.add(slab);
+    const wx = x + this.xOffset;
+    this._slabAABBs.push({
+      minX: wx - w * 0.5,
+      maxX: wx + w * 0.5,
+      minZ: z - d * 0.5,
+      maxZ: z + d * 0.5,
+    });
     return slab;
   }
 
@@ -122,6 +154,7 @@ export class DemonFortressInterior {
     this._addSlab(181, -17, 34, 26, this._basalt);          // 3. Soul Prison / Dragon Spire Overlook
     this._addSlab(212, -15, 28, 22, this._basalt);          // 4. Ritual Chamber
     this._addSlab(212, 17, 28, 22, this._basalt);           // 5. Royal Treasure Vault
+    this._addSlab(212, 1, 28, 10, this._basalt);            // N03: Central connecting stone bridge (z: -4..+6)
     this._addSlab(246, 0, 40, 44, this._veinedBasalt);      // 6. Throne Hall (carved ember-veined basalt!)
 
     // Gothic connector threshold strips
@@ -134,6 +167,10 @@ export class DemonFortressInterior {
   }
 
   _buildWallsAndHiddenPassages() {
+    // Zone 1 Gate side walls (B11)
+    this._addWall(151, -13, 26, 14, 2.2, this._basalt);
+    this._addWall(151, 13, 26, 14, 2.2, this._basalt);
+
     // Outer fortress perimeter walls (all registered in static BVH!)
     this._addWall(181, -30, 36, 14, 2.2, this._basalt);
     this._addWall(212, -27, 28, 14, 2.2, this._basalt);

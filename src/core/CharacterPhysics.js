@@ -19,6 +19,7 @@ export class CharacterPhysics {
     this.collisionWorld = collisionWorld;
     this.radius = 0.45;
     this.height = 1.8;
+    this.stepOffset = 0.45;
     this.maxSlopeTan = Math.tan(Math.PI * 0.25); // ~45 deg max walkable slope
     this.gravity = 22.0;
 
@@ -27,7 +28,7 @@ export class CharacterPhysics {
       radius: this.radius,
       height: this.height,
       slopeLimit: Math.PI * 0.25,
-      stepOffset: 0.85,
+      stepOffset: this.stepOffset,
       groundCheckDepth: 1.2,
       landingLockDuration: 0.08,
       jumpDuration: 0.45,
@@ -45,6 +46,7 @@ export class CharacterPhysics {
     this.dodgeCooldown = 0;
     this.dodgeDir = new THREE.Vector3(0, 0, 1);
     this._stepPos = new THREE.Vector3();
+    this._contactNormal = new THREE.Vector3();
     this._barrierOut = { x: 0, z: 0 };
   }
 
@@ -119,13 +121,15 @@ export class CharacterPhysics {
     const subSteps = Math.max(4, Math.min(8, Math.ceil(totalMove / (this.radius * 0.45))));
     const subDt = dt / subSteps;
     let totalContacts = 0;
+    let steppedUpThisFrame = false;
+    const maxSlopeCos = 0.7071;
 
     let curX = p.x;
     let curY = p.y;
     let curZ = p.z;
-    const curGroundY = this.heightSampler(curX, curZ);
 
     for (let s = 0; s < subSteps; s++) {
+      const curGroundY = this.heightSampler(curX, curZ);
       let nextX = curX + this.currentVelocity.x * subDt;
       let nextZ = curZ + this.currentVelocity.z * subDt;
 
@@ -144,32 +148,51 @@ export class CharacterPhysics {
         nextZ = checked.z;
       }
 
-      // Slope & stair-step check (~45 deg max walkable terrain slope; cliffs slide smoothly)
+      // Slope & stair-step check (~45 deg max walkable slope + max 0.45m stair stepOffset)
       const stepHoriz = Math.hypot(nextX - curX, nextZ - curZ);
       if (stepHoriz > 1e-4) {
         const nextGround = this.heightSampler(nextX, nextZ);
         const rise = nextGround - curGroundY;
-        const maxRise = Math.max(0.85, stepHoriz * this.maxSlopeTan + 0.45);
-        if (rise > maxRise) {
+        const slopeMaxRise = Math.max(0.28, stepHoriz * this.maxSlopeTan + 0.08);
+        const allowStairStep = !this.isAirborne && !steppedUpThisFrame && rise <= this.stepOffset;
+        if (rise > slopeMaxRise && !allowStairStep) {
           // Try sliding along X or Z independently before blocking
           const tryXGround = this.heightSampler(nextX, curZ);
           const tryZGround = this.heightSampler(curX, nextZ);
-          if (tryXGround - curGroundY <= maxRise) {
+          const riseX = tryXGround - curGroundY;
+          const riseZ = tryZGround - curGroundY;
+          if (riseX <= slopeMaxRise || (!this.isAirborne && !steppedUpThisFrame && riseX <= this.stepOffset)) {
             nextZ = curZ;
-          } else if (tryZGround - curGroundY <= maxRise) {
+            if (riseX > slopeMaxRise) steppedUpThisFrame = true;
+          } else if (riseZ <= slopeMaxRise || (!this.isAirborne && !steppedUpThisFrame && riseZ <= this.stepOffset)) {
             nextX = curX;
+            if (riseZ > slopeMaxRise) steppedUpThisFrame = true;
           } else {
             nextX = curX;
             nextZ = curZ;
           }
+        } else if (rise > slopeMaxRise && allowStairStep) {
+          steppedUpThisFrame = true;
         }
       }
 
       // 3D Capsule-vs-BVH resolution with smooth normal wall sliding!
       this._stepPos.set(nextX, curY, nextZ);
       if (this.collisionWorld) {
-        const c = this.collisionWorld.resolveCapsuleXZ(this._stepPos, this.radius, this.height);
+        this._contactNormal.set(0, 0, 0);
+        const c = this.collisionWorld.resolveCapsuleXZ(this._stepPos, this.radius, this.height, maxSlopeCos, this._contactNormal);
         totalContacts += c;
+        if (c > 0) {
+          const nx = this._contactNormal.x;
+          const nz = this._contactNormal.z;
+          if (nx * nx + nz * nz > 1e-4) {
+            const vn = this.currentVelocity.x * nx + this.currentVelocity.z * nz;
+            if (vn < 0) {
+              this.currentVelocity.x -= vn * nx;
+              this.currentVelocity.z -= vn * nz;
+            }
+          }
+        }
       }
 
       curX = Math.max(bounds.minX, Math.min(bounds.maxX, this._stepPos.x));

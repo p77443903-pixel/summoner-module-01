@@ -109,6 +109,11 @@ export class GoldenKingdomBuilder {
     if (Math.hypot(x - this.cx, z - this.cz) <= 66) {
       return Math.max(baseTerrainY, this.cy + 0.15);
     }
+    // Royal Council steps (-78, -46, +1.4m), Forge (-68, 32, +0.52m), Barracks (1, 18, +0.42m), Elara (-76.5, -14, +0.26m)
+    if (Math.hypot(x + 78, z + 46) <= 10.5) return Math.max(baseTerrainY, this.cy + 1.40);
+    if (Math.hypot(x + 68, z - 32) <= 9.0) return Math.max(baseTerrainY, this.cy + 0.52);
+    if (Math.hypot(x - 1, z - 18) <= 9.5) return Math.max(baseTerrainY, this.cy + 0.42);
+    if (Math.hypot(x + 76.5, z + 14) <= 9.5) return Math.max(baseTerrainY, this.cy + 0.26);
     return baseTerrainY;
   }
 

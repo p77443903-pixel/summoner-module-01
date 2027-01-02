@@ -275,10 +275,43 @@ export function getRegionAt(x, z) {
   return { id: 'demon_territory', label: "Demon Fortress · Demon King's Gate" };
 }
 
+export const TERRAIN_SIZE = 1000;
+export const TERRAIN_SEGMENTS = 108;
+
+/**
+ * Exact triangle interpolation matching THREE.PlaneGeometry(size, size, segs, segs)
+ * rotated by -PI/2 around X (indices [0, stride, 1], [stride, stride + 1, 1]).
+ * Zero per-call allocations!
+ */
+export function sampleTerrainGridHeight(posArray, x, z, size = TERRAIN_SIZE, segs = TERRAIN_SEGMENTS) {
+  const half = size * 0.5;
+  const cellSize = size / segs;
+  const fx = (x + half) / cellSize;
+  const fz = (z + half) / cellSize;
+  const ix = Math.max(0, Math.min(segs - 1, Math.floor(fx)));
+  const iz = Math.max(0, Math.min(segs - 1, Math.floor(fz)));
+  const u = Math.max(0, Math.min(1, fx - ix));
+  const v = Math.max(0, Math.min(1, fz - iz));
+  const stride = segs + 1;
+  const i00 = (iz * stride + ix) * 3 + 1;
+  const i10 = (iz * stride + ix + 1) * 3 + 1;
+  const i01 = ((iz + 1) * stride + ix) * 3 + 1;
+  const i11 = ((iz + 1) * stride + ix + 1) * 3 + 1;
+  const h00 = posArray[i00];
+  const h10 = posArray[i10];
+  const h01 = posArray[i01];
+  const h11 = posArray[i11];
+  if (u + v <= 1.0) {
+    return h00 + u * (h10 - h00) + v * (h01 - h00);
+  }
+  return h11 + (1.0 - u) * (h01 - h11) + (1.0 - v) * (h10 - h11);
+}
+
 export class WorldTerrain {
   constructor(scene, materialLib) {
     this.scene = scene;
     this.mat = materialLib.materials;
+    this._terrainPosArray = null;
     this._buildContinentMesh();
     this._buildGrandSea();
     this._buildGrandSeaCoastalCliffs();
@@ -286,12 +319,22 @@ export class WorldTerrain {
     this._buildMoltenChasmRiver();
   }
 
+  /**
+   * Returns exact rendered terrainMesh triangle surface Y at (x, z) (zero-GC, < 5us).
+   * Eliminates B06 mismatch between 108x108 mesh facets and analytic getTerrainHeight.
+   */
+  getVisualTerrainHeight(x, z) {
+    if (!this._terrainPosArray) return getTerrainHeight(x, z);
+    return sampleTerrainGridHeight(this._terrainPosArray, x, z, TERRAIN_SIZE, TERRAIN_SEGMENTS);
+  }
+
   _buildContinentMesh() {
     // BGMI-Scale 1000 x 1000 continuous sculpted heightmap (mobile-balanced 108x108 = 23k tris vs 65k!)
-    const geo = new THREE.PlaneGeometry(1000, 1000, 108, 108);
+    const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
+    this._terrainPosArray = pos.array;
     const colors = new Float32Array(pos.count * 3);
     const cTmp = new THREE.Color();
 

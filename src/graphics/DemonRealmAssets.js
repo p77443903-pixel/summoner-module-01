@@ -272,6 +272,7 @@ export function createEclipseHaloShader(timeUniform) {
       }
     `,
     fragmentShader: /* glsl */ `
+      precision mediump float;
       uniform float uTime;
       varying vec2 vUv;
       void main() {
@@ -279,10 +280,14 @@ export function createEclipseHaloShader(timeUniform) {
         float r = length(p);
         float a = atan(p.y, p.x);
         float pulse = 0.82 + 0.18 * sin(uTime * 1.8);
-        float ring1 = exp(-pow((r - 0.78) * 18.0, 2.0));
-        float ring2 = exp(-pow((r - 0.62) * 26.0, 2.0)) * (0.6 + 0.4 * sin(a * 16.0 + uTime * 0.8));
-        float ring3 = exp(-pow((r - 0.46) * 16.0, 2.0)) * (0.5 + 0.5 * sin(a * 8.0 - uTime * 1.2));
-        float haze = exp(-pow((r - 0.66) * 4.0, 2.0)) * 0.42;
+        float d1 = (r - 0.78) * 18.0;
+        float d2 = (r - 0.62) * 26.0;
+        float d3 = (r - 0.46) * 16.0;
+        float dh = (r - 0.66) * 4.0;
+        float ring1 = exp(-d1 * d1);
+        float ring2 = exp(-d2 * d2) * (0.6 + 0.4 * sin(a * 16.0 + uTime * 0.8));
+        float ring3 = exp(-d3 * d3) * (0.5 + 0.5 * sin(a * 8.0 - uTime * 1.2));
+        float haze = exp(-dh * dh) * 0.42;
         float intensity = (ring1 * 1.15 + ring2 * 0.85 + ring3 * 0.7 + haze) * pulse;
         vec3 col = mix(vec3(0.95, 0.12, 0.2), vec3(1.0, 0.62, 0.35), clamp(ring1 + ring3 * 0.5, 0.0, 1.0));
         gl_FragColor = vec4(col * intensity, clamp(intensity * 0.9, 0.0, 1.0));

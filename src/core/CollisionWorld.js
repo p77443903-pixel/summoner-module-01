@@ -33,35 +33,118 @@ const _localPoint = new THREE.Vector3();
 const _invMat = new THREE.Matrix4();
 const _localRay = new THREE.Ray();
 
-// Exact closest-point helper between two segments (zero-alloc) for capsule vs triangle edges
-function closestPointOnSegment(segStart, segEnd, pt, out) {
-  const dx = segEnd.x - segStart.x;
-  const dy = segEnd.y - segStart.y;
-  const dz = segEnd.z - segStart.z;
-  const lenSq = dx * dx + dy * dy + dz * dz;
-  if (lenSq < 1e-10) return out.copy(segStart);
-  let t = ((pt.x - segStart.x) * dx + (pt.y - segStart.y) * dy + (pt.z - segStart.z) * dz) / lenSq;
-  if (t < 0) t = 0;
-  else if (t > 1) t = 1;
-  return out.set(segStart.x + dx * t, segStart.y + dy * t, segStart.z + dz * t);
-}
+const _segA = new THREE.Vector3();
+const _segB = new THREE.Vector3();
+const _segC = new THREE.Vector3();
+const _bestS = new THREE.Vector3();
+const _bestT = new THREE.Vector3();
 
-// Finds shortest squared distance between capsule segment [p0, p1] and triangle (a, b, c)
-function distanceCapsuleToTriangle(tri, capStart, capEnd, outSegPt, outTriPt) {
-  // Sample bottom, mid, top along vertical capsule (fast & exact for vertical RPG capsules!)
-  let bestDistSq = Infinity;
-  const sampleTs = [0.0, 0.35, 0.7, 1.0];
-  for (let i = 0; i < sampleTs.length; i++) {
-    const t = sampleTs[i];
-    _localPoint.lerpVectors(capStart, capEnd, t);
-    tri.closestPointToPoint(_localPoint, _vA);
-    const dSq = _localPoint.distanceToSquared(_vA);
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      outSegPt.copy(_localPoint);
-      outTriPt.copy(_vA);
+// Exact closest points between segment [p1, q1] and segment [p2, q2] (Ericson, Real-Time Collision Detection §5.1.9)
+function closestPointsOnSegments(p1, q1, p2, q2, out1, out2) {
+  const d1x = q1.x - p1.x, d1y = q1.y - p1.y, d1z = q1.z - p1.z;
+  const d2x = q2.x - p2.x, d2y = q2.y - p2.y, d2z = q2.z - p2.z;
+  const rx = p1.x - p2.x, ry = p1.y - p2.y, rz = p1.z - p2.z;
+  const a = d1x * d1x + d1y * d1y + d1z * d1z;
+  const e = d2x * d2x + d2y * d2y + d2z * d2z;
+  const f = d2x * rx + d2y * ry + d2z * rz;
+
+  let s = 0, t = 0;
+  if (a <= 1e-10 && e <= 1e-10) {
+    out1.copy(p1);
+    out2.copy(p2);
+    return out1.distanceToSquared(out2);
+  }
+  if (a <= 1e-10) {
+    s = 0;
+    t = Math.max(0, Math.min(1, f / e));
+  } else {
+    const c = d1x * rx + d1y * ry + d1z * rz;
+    if (e <= 1e-10) {
+      t = 0;
+      s = Math.max(0, Math.min(1, -c / a));
+    } else {
+      const b = d1x * d2x + d1y * d2y + d1z * d2z;
+      const denom = a * e - b * b;
+      s = denom !== 0 ? Math.max(0, Math.min(1, (b * f - c * e) / denom)) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = Math.max(0, Math.min(1, -c / a));
+      } else if (t > 1) {
+        t = 1;
+        s = Math.max(0, Math.min(1, (b - c) / a));
+      }
     }
   }
+  out1.set(p1.x + d1x * s, p1.y + d1y * s, p1.z + d1z * s);
+  out2.set(p2.x + d2x * t, p2.y + d2y * t, p2.z + d2z * t);
+  return out1.distanceToSquared(out2);
+}
+
+// Exact shortest squared distance between capsule segment [capStart, capEnd] and triangle (a, b, c)
+function distanceCapsuleToTriangle(tri, capStart, capEnd, outSegPt, outTriPt) {
+  let bestDistSq = Infinity;
+
+  // 1. Test both capsule endpoints against the triangle face/edges
+  tri.closestPointToPoint(capStart, _vA);
+  let dSq = capStart.distanceToSquared(_vA);
+  if (dSq < bestDistSq) {
+    bestDistSq = dSq;
+    outSegPt.copy(capStart);
+    outTriPt.copy(_vA);
+  }
+  tri.closestPointToPoint(capEnd, _vA);
+  dSq = capEnd.distanceToSquared(_vA);
+  if (dSq < bestDistSq) {
+    bestDistSq = dSq;
+    outSegPt.copy(capEnd);
+    outTriPt.copy(_vA);
+  }
+
+  // 2. Test segment-vs-plane intersection point (exact interior hit for steep/horizontal slabs)
+  _edgeAB.subVectors(tri.b, tri.a);
+  _edgeAC.subVectors(tri.c, tri.a);
+  _segA.crossVectors(_edgeAB, _edgeAC);
+  const segDx = capEnd.x - capStart.x, segDy = capEnd.y - capStart.y, segDz = capEnd.z - capStart.z;
+  const denom = _segA.x * segDx + _segA.y * segDy + _segA.z * segDz;
+  if (Math.abs(denom) > 1e-9) {
+    const tPlane = (
+      _segA.x * (tri.a.x - capStart.x) +
+      _segA.y * (tri.a.y - capStart.y) +
+      _segA.z * (tri.a.z - capStart.z)
+    ) / denom;
+    if (tPlane > 0 && tPlane < 1) {
+      _localPoint.set(capStart.x + segDx * tPlane, capStart.y + segDy * tPlane, capStart.z + segDz * tPlane);
+      tri.closestPointToPoint(_localPoint, _vA);
+      dSq = _localPoint.distanceToSquared(_vA);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        outSegPt.copy(_localPoint);
+        outTriPt.copy(_vA);
+      }
+    }
+  }
+
+  // 3. Test capsule segment against all 3 triangle edges (handles thin/tall walls intersecting mid-capsule)
+  dSq = closestPointsOnSegments(capStart, capEnd, tri.a, tri.b, _bestS, _bestT);
+  if (dSq < bestDistSq) {
+    bestDistSq = dSq;
+    outSegPt.copy(_bestS);
+    outTriPt.copy(_bestT);
+  }
+  dSq = closestPointsOnSegments(capStart, capEnd, tri.b, tri.c, _bestS, _bestT);
+  if (dSq < bestDistSq) {
+    bestDistSq = dSq;
+    outSegPt.copy(_bestS);
+    outTriPt.copy(_bestT);
+  }
+  dSq = closestPointsOnSegments(capStart, capEnd, tri.c, tri.a, _bestS, _bestT);
+  if (dSq < bestDistSq) {
+    bestDistSq = dSq;
+    outSegPt.copy(_bestS);
+    outTriPt.copy(_bestT);
+  }
+
   return bestDistSq;
 }
 
@@ -203,17 +286,22 @@ export class CollisionWorld {
    * Resolves a vertical 3D Capsule against the static merged BVH + active dynamic colliders.
    * Slides smoothly along walls along the horizontal surface normal and ignores walkable
    * floor/slope triangles (slope <= maxSlopeDeg, default 45°).
+   * Optionally writes the normalized average horizontal push normal into `outNormal`.
    * Zero per-frame heap allocations!
    */
-  resolveCapsuleXZ(position, radius = 0.45, height = 1.8, maxSlopeCos = 0.7071) {
+  resolveCapsuleXZ(position, radius = 0.45, height = 1.8, maxSlopeCos = 0.7071, outNormal = null) {
     const bottomY = position.y + radius + 0.12; // Slight step-lip tolerance so stairs never snag
     const topY = position.y + Math.max(radius + 0.25, height - radius);
     const radiusSq = radius * radius;
     let totalContacts = 0;
+    let normX = 0;
+    let normZ = 0;
 
-    // 1. Static merged world-space BVH (2 relaxation passes eliminate corner/thin-wall tunneling!)
+    if (outNormal) outNormal.set(0, 0, 0);
+
+    // 1. Static merged world-space BVH (3 relaxation passes eliminate corner/thin-wall tunneling!)
     if (this.mergedMesh?.geometry?.boundsTree) {
-      for (let pass = 0; pass < 2; pass++) {
+      for (let pass = 0; pass < 3; pass++) {
         let passContacts = 0;
         _capsuleLine.start.set(position.x, bottomY, position.z);
         _capsuleLine.end.set(position.x, topY, position.z);
@@ -251,8 +339,10 @@ export class CollisionWorld {
                 return false;
               }
 
-              position.x += _push.x * Math.min(depth, radius * 1.45);
-              position.z += _push.z * Math.min(depth, radius * 1.45);
+              position.x += _push.x * depth;
+              position.z += _push.z * depth;
+              normX += _push.x;
+              normZ += _push.z;
 
               _capsuleLine.start.x = position.x; _capsuleLine.start.z = position.z;
               _capsuleLine.end.x = position.x;   _capsuleLine.end.z = position.z;
@@ -268,10 +358,11 @@ export class CollisionWorld {
       }
     }
 
-    // 2. Dynamic colliders (e.g., locked secret fortress walls)
+    // 2. Dynamic colliders (e.g., locked secret fortress walls, closed temple gates, throne back)
     for (let i = 0; i < this.dynamicColliders.length; i++) {
       const dm = this.dynamicColliders[i];
       if (!dm.visible || !dm.geometry?.boundsTree) continue;
+      dm.updateWorldMatrix(true, false);
       _invMat.copy(dm.matrixWorld).invert();
       _vB.set(position.x, bottomY, position.z).applyMatrix4(_invMat);
       _vC.set(position.x, topY, position.z).applyMatrix4(_invMat);
@@ -284,27 +375,55 @@ export class CollisionWorld {
       dm.geometry.boundsTree.shapecast({
         intersectsBounds: (box) => box.intersectsBox(_capsuleBox),
         intersectsTriangle: (tri) => {
+          _edgeAB.subVectors(tri.b, tri.a);
+          _edgeAC.subVectors(tri.c, tri.a);
+          _triNormal.crossVectors(_edgeAB, _edgeAC);
+          const nLen = _triNormal.length();
+          if (nLen < 1e-8) return false;
+          _triNormal.divideScalar(nLen);
+          // Check world-space slope so tilted dynamic colliders respect maxSlopeCos (B31)
+          _segC.copy(_triNormal).transformDirection(dm.matrixWorld);
+          if (Math.abs(_segC.y) > maxSlopeCos) return false;
+
           const dSq = distanceCapsuleToTriangle(tri, _capsuleLine.start, _capsuleLine.end, _segPoint, _triPoint);
           if (dSq < radiusSq) {
             const dist = Math.sqrt(Math.max(dSq, 1e-10));
-            const depth = radius - dist;
             _push.subVectors(_segPoint, _triPoint);
+            const sideSign = _push.dot(_triNormal);
+            const depth = sideSign < 0 ? (radius + dist) : (radius - dist);
+
+            if (sideSign < 0 || _push.lengthSq() < 1e-6) {
+              _push.copy(_triNormal);
+            }
+            _push.transformDirection(dm.matrixWorld);
             _push.y = 0;
             const pLen = _push.length();
             if (pLen > 1e-5) {
-              _push.divideScalar(pLen).transformDirection(dm.matrixWorld);
-              _push.y = 0;
-              if (_push.lengthSq() > 1e-5) {
-                _push.normalize();
-                position.x += _push.x * depth;
-                position.z += _push.z * depth;
-                totalContacts++;
-              }
+              _push.divideScalar(pLen);
+              position.x += _push.x * depth;
+              position.z += _push.z * depth;
+              normX += _push.x;
+              normZ += _push.z;
+
+              _vB.set(position.x, bottomY, position.z).applyMatrix4(_invMat);
+              _vC.set(position.x, topY, position.z).applyMatrix4(_invMat);
+              _capsuleLine.start.copy(_vB);
+              _capsuleLine.end.copy(_vC);
+              _capsuleBox.min.set(Math.min(_vB.x, _vC.x) - radius, Math.min(_vB.y, _vC.y) - radius, Math.min(_vB.z, _vC.z) - radius);
+              _capsuleBox.max.set(Math.max(_vB.x, _vC.x) + radius, Math.max(_vB.y, _vC.y) + radius, Math.max(_vB.z, _vC.z) + radius);
+              totalContacts++;
             }
           }
           return false;
         },
       });
+    }
+
+    if (outNormal && totalContacts > 0) {
+      const len = Math.hypot(normX, normZ);
+      if (len > 1e-5) {
+        outNormal.set(normX / len, 0, normZ / len);
+      }
     }
 
     return totalContacts;

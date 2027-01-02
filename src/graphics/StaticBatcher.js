@@ -99,6 +99,7 @@ export function batchStaticScenery(scene, builders) {
         const src = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
         const out = new THREE.BufferGeometry();
         for (const a of attrs) out.setAttribute(a, src.getAttribute(a));
+        src.dispose();
         toLocal.multiplyMatrices(invGroup, mesh.matrixWorld);
         return out.applyMatrix4(toLocal);
       });

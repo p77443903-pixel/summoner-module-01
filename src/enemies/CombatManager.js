@@ -146,8 +146,14 @@ export class CombatManager {
     return out;
   }
 
+  setGroundSampler(fn) {
+    if (typeof fn === 'function') this._groundSampler = fn;
+  }
+
   _groundY(x, z) {
-    if (x >= 342) return this.fortress.floorY;
+    if (this._groundSampler) return this._groundSampler(x, z);
+    const fY = this.fortress.getElevatedFloorY ? this.fortress.getElevatedFloorY(x, z) : -Infinity;
+    if (fY > -Infinity) return fY;
     const bridgeY = getBridgeFloorY(x, z);
     if (bridgeY > -Infinity && x >= 224.5 && x <= 271.5) return bridgeY;
     return Math.max(getTerrainHeight(x, z), bridgeY);
@@ -277,7 +283,8 @@ export class CombatManager {
     this.scene.add(mesh);
 
     const rec = {
-      typeId, mesh, refs: mesh.userData.refs,
+      typeId, zone: x < 160 ? 'sacred' : x < 342 ? 'outside' : 'fortress',
+      mesh, refs: mesh.userData.refs,
       pos: new THREE.Vector3(x, y, z),
       home: new THREE.Vector3(x, y, z),
       knockVel: new THREE.Vector3(),
@@ -587,6 +594,7 @@ export class CombatManager {
     lord.hp -= dmg;
     this._dmgPos.copy(lord.pos); this._dmgPos.y += 4.2;
     this.bossUi.spawnDamageNumber(this._dmgPos, dmg, camera, true);
+    this._evaluateBossPhases(lord);
     if (lord.hp <= 0) this._killBoss(lord);
     return true;
   }
@@ -611,7 +619,7 @@ export class CombatManager {
     let n = 0;
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if (e.alive && !e.dying && e.pos.x >= 160 && e.pos.x < 342) n++;
+      if (e.alive && !e.dying && e.zone === 'outside') n++;
     }
     return n;
   }
@@ -620,7 +628,7 @@ export class CombatManager {
     let n = 0;
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if (e.alive && !e.dying && e.pos.x >= 342) n++;
+      if (e.alive && !e.dying && e.zone === 'fortress') n++;
     }
     return n;
   }

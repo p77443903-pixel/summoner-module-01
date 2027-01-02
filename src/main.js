@@ -103,11 +103,12 @@ fortress.onDynamicColliderRemoved = (mesh) => collisionWorld.removeDynamicCollid
 const sceneryBatches = batchStaticScenery(engine.scene, [sacredLands, goldenKingdom, ashenDemon, fortress]);
 
 const getGroundY = (x, z) => {
-  if (x >= 342) return fortress.floorY;
+  const fY = fortress.getElevatedFloorY ? fortress.getElevatedFloorY(x, z) : -Infinity;
+  if (fY > -Infinity) return fY;
   const bridgeY = getBridgeFloorY(x, z);
   // Flat bridge deck always overrides underlying chasm/shelf heightmap
   if (bridgeY > -Infinity && x >= 224.5 && x <= 271.5) return bridgeY;
-  const base = getTerrainHeight(x, z);
+  const base = worldTerrain.getVisualTerrainHeight ? worldTerrain.getVisualTerrainHeight(x, z) : getTerrainHeight(x, z);
   const keepY = goldenKingdom.getElevatedFloorY ? goldenKingdom.getElevatedFloorY(x, z, base) : base;
   const templeY = sacredLands.getElevatedFloorY ? sacredLands.getElevatedFloorY(x, z, base) : base;
   return Math.max(base, bridgeY, keepY, templeY);
@@ -131,10 +132,10 @@ godRig.root.position.copy(playerPos);
 godRig.root.rotation.y = playerYaw;
 engine.scene.add(godRig.root);
 
-// Phase 3: Load optional sculpted /models/god.glb or fall back cleanly to Live Anime Face sculpted GOD
+// Phase 3: Load Blender-sculpted, rigged, PBR-textured ./assets/models/god.glb (with safe fallback)
 let hero = null;
 let hurtExprTimer = 0;
-loadHeroOrFallback('/models/god.glb').then((loadedHero) => {
+loadHeroOrFallback('./assets/models/god.glb').then((loadedHero) => {
   hero = loadedHero;
   godRig.applyHeroModel(loadedHero);
 });
@@ -295,6 +296,7 @@ const allLavaZones = [
   ...(ashenDemon.lavaZones || []),
   ...(fortress.lavaZones || []),
 ];
+combatManager.setGroundSampler(getGroundY);
 combatManager.setLavaZones(allLavaZones);
 function isPointInLava(x, y, z) {
   for (let i = 0; i < allLavaZones.length; i++) {
@@ -721,7 +723,7 @@ function animate(now) {
   // Live 3D Lobby Showcase
   if (inLobby) {
     playerYaw += dt * 0.25;
-    godRig.root.position.set(spawn.x, getGroundY(spawn.x, spawn.z) + 0.72, spawn.z);
+    godRig.root.position.set(spawn.x, getGroundY(spawn.x, spawn.z) + 0.63, spawn.z);
     godRig.root.rotation.y = playerYaw;
     if (lobbyPedestal) lobbyPedestal.rotation.y = Math.sin(elapsedSec * 0.4) * 0.08;
     raycastCamera.controls.update(dt);
@@ -814,6 +816,47 @@ function animate(now) {
     barrierCheckFn
   );
   playerPos.copy(physRes.position);
+
+  // Solid entity-to-entity separation (B12): prevents walking through enemies, bosses, allies, NPCs & mercs
+  const _sepRadius = 0.45;
+  const _sepPush = (ox, oz, otherR) => {
+    const dx = playerPos.x - ox;
+    const dz = playerPos.z - oz;
+    const minDist = _sepRadius + otherR;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < minDist * minDist) {
+      const d = Math.sqrt(Math.max(d2, 1e-6));
+      const push = minDist - d;
+      if (d > 1e-4) {
+        playerPos.x += (dx / d) * push;
+        playerPos.z += (dz / d) * push;
+      } else {
+        playerPos.z += push;
+      }
+    }
+  };
+  for (let i = 0; i < combatManager.enemies.length; i++) {
+    const e = combatManager.enemies[i];
+    if (e.alive && !e.dying) _sepPush(e.pos.x, e.pos.z, 0.58);
+  }
+  for (let i = 0; i < combatManager.bosses.length; i++) {
+    const b = combatManager.bosses[i];
+    if (b.alive && !b.dying) _sepPush(b.pos.x, b.pos.z, b.id === 'abyssalDragon' ? 1.85 : 1.35);
+  }
+  for (let i = 0; i < covenant.allies.length; i++) {
+    const a = covenant.allies[i];
+    if (a.pos) _sepPush(a.pos.x, a.pos.z, 0.44);
+  }
+  for (let i = 0; i < goldenKingdom.npcs.length; i++) {
+    const n = goldenKingdom.npcs[i];
+    if (n.root) _sepPush(n.root.position.x, n.root.position.z, 0.52);
+  }
+  for (const act of mercSquad.actors.values()) {
+    if (act.pos) _sepPush(act.pos.x, act.pos.z, 0.40);
+  }
+  collisionWorld.resolveCapsuleXZ(playerPos, _sepRadius, 1.8);
+  physics.controller.position.copy(playerPos);
+
   godRig.root.position.copy(playerPos);
   godRig.root.rotation.y = playerYaw;
 
@@ -824,8 +867,6 @@ function animate(now) {
   const turnRate = dt > 1e-4 ? THREE.MathUtils.clamp(yawDelta / dt, -6, 6) : 0;
   _prevYaw = playerYaw;
   _turnBank = THREE.MathUtils.clamp(turnRate * 0.25, -1, 1);
-  if (_wasAirborne && !physRes.isAirborne) postureCtrl.triggerLanding();
-  _wasAirborne = !!physRes.isAirborne;
 
   const region = getRegionAt(playerPos.x, playerPos.z);
   if (worldState.currentRegionLabel !== region.label) {
@@ -1000,7 +1041,7 @@ function animate(now) {
   }
   ashenDemon.update(dt, elapsedSec, worldState, !fortressOpen);
   fortress.update(dt, elapsedSec, !throneOpen);
-  mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones, collisionWorld);
+  mercSquad.update(dt, worldState, playerPos, playerYaw, ashenDemon.wardStones, collisionWorld, getGroundY);
   const finisherScale = covenantFinisher.update(dt);
   const combatDt = combatJuice.getScaledDelta(dt) * finisherScale;
   animCtrl.update(combatDt, elapsedSec, speedRatio, _turnBank);
@@ -1087,6 +1128,7 @@ function animate(now) {
   animCtrl.lookPitch = Math.asin(THREE.MathUtils.clamp(_viewDir.y, -1, 1));
   animCtrl.bank = physRes.speed > 0.4 ? THREE.MathUtils.clamp(_turnBank, -0.2, 0.2) : 0;
   if (_wasAirborne && !physRes.isAirborne) {
+    postureCtrl.triggerLanding();
     vfx.spawnShockwaveRing(playerPos, vfx.dustColor, 2.2);
     for (let i = 0; i < 4; i++) vfx.spawnBootDust(playerPos);
   }

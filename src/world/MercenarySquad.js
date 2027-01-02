@@ -63,7 +63,7 @@ export class MercenarySquad {
     return { merc, root, pos, holdPos: null };
   }
 
-  syncWithWorldState(worldState, captainPos) {
+  syncWithWorldState(worldState, captainPos, getGroundY = getTerrainHeight) {
     const living = worldState.getLivingMercs();
     if (living.length === this.actors.size) {
       let same = true;
@@ -77,7 +77,7 @@ export class MercenarySquad {
     for (const m of living) {
       if (!this.actors.has(m.id)) {
         const actor = this._buildMercMesh(m);
-        actor.pos.set(captainPos.x - 2.2, getTerrainHeight(captainPos.x - 2.2, captainPos.z + 2.4), captainPos.z + 2.4);
+        actor.pos.set(captainPos.x - 2.2, getGroundY(captainPos.x - 2.2, captainPos.z + 2.4), captainPos.z + 2.4);
         actor.root.position.copy(actor.pos);
         this.group.add(actor.root);
         this.actors.set(m.id, actor);
@@ -92,8 +92,8 @@ export class MercenarySquad {
     }
   }
 
-  update(dt, worldState, captainPos, captainYaw, wardStones = [], collisionWorld = null) {
-    this.syncWithWorldState(worldState, captainPos);
+  update(dt, worldState, captainPos, captainYaw, wardStones = [], collisionWorld = null, getGroundY = getTerrainHeight) {
+    this.syncWithWorldState(worldState, captainPos, getGroundY);
     if (this.actors.size === 0) return;
     const cmd = worldState.mercCommand;
     let idx = 0;
@@ -136,7 +136,7 @@ export class MercenarySquad {
         actor.pos.z += (dz / dist) * speed * dt;
         actor.root.rotation.y = Math.atan2(dx, dz);
       }
-      actor.pos.y = getTerrainHeight(actor.pos.x, actor.pos.z);
+      actor.pos.y = getGroundY(actor.pos.x, actor.pos.z);
       if (collisionWorld) collisionWorld.resolveCapsuleXZ(actor.pos, 0.36, 1.75);
       actor.root.position.copy(actor.pos);
       idx++;

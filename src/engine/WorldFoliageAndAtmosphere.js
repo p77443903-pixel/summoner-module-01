@@ -84,8 +84,11 @@ export function createLuminousForestInstanced(scene, treePositions = []) {
 
   const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
   const canopyMesh = new THREE.InstancedMesh(canopyGeo, canopyMat, count);
-  trunkMesh.castShadow = true;
-  canopyMesh.castShadow = true;
+  trunkMesh.frustumCulled = false;
+  canopyMesh.frustumCulled = false;
+  const _isMob = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
+  trunkMesh.castShadow = !_isMob;
+  canopyMesh.castShadow = !_isMob;
 
   const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
@@ -175,6 +178,7 @@ export function createInteractiveGrassField(scene, options = {}) {
   });
 
   const mesh = new THREE.InstancedMesh(bladeGeo, grassMat, count);
+  mesh.frustumCulled = false;
   const dummy = new THREE.Object3D();
 
   for (let i = 0; i < count; i++) {
@@ -284,12 +288,17 @@ export class BiomeAmbientParticles {
     const vy = this.biome === 'ashen' ? -1.1 : this.biome === 'demon' ? 1.55 : 0.28;
     const arr = this._pos;
 
+    const half = this.boxSize * 0.5;
     for (let i = 0; i < this.count; i++) {
       const idx = i * 3;
       arr[idx + 0] += Math.sin(elapsedTime * 1.2 + this._seeds[i]) * 0.45 * clamped;
       arr[idx + 1] += vy * clamped;
       arr[idx + 2] += Math.cos(elapsedTime * 0.9 + this._seeds[i]) * 0.35 * clamped;
 
+      if (arr[idx + 0] > half) arr[idx + 0] = -half;
+      else if (arr[idx + 0] < -half) arr[idx + 0] = half;
+      if (arr[idx + 2] > half) arr[idx + 2] = -half;
+      else if (arr[idx + 2] < -half) arr[idx + 2] = half;
       if (arr[idx + 1] > 9.0) arr[idx + 1] = 0.2;
       if (arr[idx + 1] < 0.1) arr[idx + 1] = 8.8;
     }

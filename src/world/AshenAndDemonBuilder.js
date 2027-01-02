@@ -74,17 +74,33 @@ export class AshenAndDemonBuilder {
     const { x: gx, z: gz } = WORLD_LANDMARKS.goldenGate;
     const gy = getTerrainHeight(gx, gz);
 
-    for (const [cz, len] of [[-132, 232], [116, 196]]) {
+    // North wall (z: -248..-16)
+    const northW = new THREE.Mesh(new THREE.BoxGeometry(8.5, 60, 232), this.mat.citadelMasonry);
+    northW.position.set(gx, gy + 26, -132);
+    northW.castShadow = true; northW.receiveShadow = true;
+    this.group.add(northW);
+    this.colliders.push(northW);
+    const northTrim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.2, 232), this.mat.burnishedGold);
+    northTrim.position.set(gx, gy + 56, -132);
+    this.group.add(northTrim);
+
+    // Split South wall around Hidden Canyon Flank opening z in [114, 138] (B04)
+    for (const [cz, len] of [[66, 96], [176, 76]]) {
       const w = new THREE.Mesh(new THREE.BoxGeometry(8.5, 60, len), this.mat.citadelMasonry);
       w.position.set(gx, gy + 26, cz);
       w.castShadow = true; w.receiveShadow = true;
       this.group.add(w);
       this.colliders.push(w);
-
       const trim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.2, len), this.mat.burnishedGold);
       trim.position.set(gx, gy + 56, cz);
       this.group.add(trim);
     }
+    const flankLintel = new THREE.Mesh(new THREE.BoxGeometry(8.5, 36, 24), this.mat.citadelMasonry);
+    flankLintel.position.set(gx, gy + 38, 126);
+    this.group.add(flankLintel);
+    const flankTrim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.2, 24), this.mat.burnishedGold);
+    flankTrim.position.set(gx, gy + 56, 126);
+    this.group.add(flankTrim);
 
     const arch = new THREE.Mesh(
       new THREE.TorusGeometry(19, 2.6, 12, 32, Math.PI).rotateY(Math.PI / 2),
@@ -173,6 +189,12 @@ export class AshenAndDemonBuilder {
     const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(44, 1.4, 10), this.demonAssets.basalt);
     bridgeDeck.position.set(248, 5.2, WORLD_LANDMARKS.flankLaneZ);
     this.group.add(bridgeDeck);
+    for (const s of [-1, 1]) {
+      const fCurb = new THREE.Mesh(new THREE.BoxGeometry(44, 2.2, 1.0), this.demonAssets.veinedBasalt);
+      fCurb.position.set(248, 6.2, WORLD_LANDMARKS.flankLaneZ + s * 5.0);
+      this.group.add(fCurb);
+      this.colliders.push(fCurb);
+    }
   }
 
   /**
@@ -206,8 +228,8 @@ export class AshenAndDemonBuilder {
     this.group.add(westRamp);
 
     const eastRamp = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.2, 14), this.demonAssets.basalt);
-    eastRamp.position.set(274.2, 5.15, 0);
-    eastRamp.rotation.z = -0.14;
+    eastRamp.position.set(274.5, 5.71, 0);
+    eastRamp.rotation.z = 0.07;
     eastRamp.receiveShadow = true;
     this.group.add(eastRamp);
 
@@ -599,7 +621,7 @@ export class AshenAndDemonBuilder {
     const spireSpecs = [
       [14, -32, 8.2, 68, this._violetGlow],
       [14, 32, 8.2, 68, this._violetGlow],
-      [26, 0, 10.5, 96, this._crimsonGlow],
+      [62, 0, 10.5, 96, this._crimsonGlow], // N02: behind doorway so Zone 1->2/3 is clear
       [28, -18, 7.0, 78, this._crimsonGlow],
       [28, 18, 7.0, 78, this._crimsonGlow],
       [34, -48, 9.2, 82, this._crimsonGlow],
@@ -611,7 +633,7 @@ export class AshenAndDemonBuilder {
       const spire = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 7), this.demonAssets.basalt);
       spire.position.set(sx, h * 0.5, sz);
       fort.add(spire);
-      if (sx === 14 && sz !== 0) this.colliders.push(spire);
+      if (sx <= 40 && Math.abs(sz) >= 18) this.colliders.push(spire);
       const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), beaconMat);
       beacon.position.set(sx, h + 3.0, sz);
       fort.add(beacon);

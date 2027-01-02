@@ -1,5 +1,8 @@
 import { makeRimFlashMaterial } from '../graphics/RimFlash.js';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+const _bossGltfLoader = new GLTFLoader();
 
 /**
  * SUMMONER — Module 01: AAA Articulated Boss Rig Factory (v3.5 Villain Face & Silhouette Upgrade)
@@ -478,4 +481,54 @@ export function buildBossRig(bossId, materialLib) {
 
   root.userData.refs = refs;
   return root;
+}
+
+/**
+ * Asynchronously upgrades the Final Demon Lord procedural rig to the Blender-sculpted
+ * PBR horned Obsidian Tyrant GLB (public/assets/models/final_demon_lord.glb), preserving
+ * all animation refs, Phase 4 wing unfurl, ground aura ring, and cached RimFlash hit feedback.
+ */
+export async function upgradeFinalDemonLordFromGLB(root, url = './assets/models/final_demon_lord.glb') {
+  try {
+    const gltf = await _bossGltfLoader.loadAsync(url);
+    const glbBody = gltf.scene.getObjectByName('DL_Body') || gltf.scene;
+    const refs = root.userData?.refs;
+    if (!refs) return false;
+
+    if (refs.body) root.remove(refs.body);
+    root.add(glbBody);
+    refs.body = glbBody;
+    refs.head = glbBody.getObjectByName('DL_Head') || null;
+    refs.armR = glbBody.getObjectByName('DL_Arm_R') || null;
+    refs.armL = glbBody.getObjectByName('DL_Arm_L') || null;
+    refs.legL = glbBody.getObjectByName('DL_Leg_L') || null;
+    refs.legR = glbBody.getObjectByName('DL_Leg_R') || null;
+    refs.wingL = glbBody.getObjectByName('DL_Wing_L') || null;
+    refs.wingR = glbBody.getObjectByName('DL_Wing_R') || null;
+    refs.cape = glbBody.getObjectByName('DL_Cape') || null;
+    refs.core = glbBody.getObjectByName('DL_ChestCore') || null;
+    refs.sword = glbBody.getObjectByName('DL_Greatsword') || null;
+    refs.isGLB = true;
+
+    // Keep massive ribbed demonic wings folded/hidden until Phase 4 Final Divine Covenant climax!
+    if (refs.wingL) { refs.wingL.visible = false; refs.wingL.scale.setScalar(0.15); }
+    if (refs.wingR) { refs.wingR.visible = false; refs.wingR.scale.setScalar(0.15); }
+
+    // Rebuild cached RimFlash origMats table for the new GLB meshes
+    refs.origMats = [];
+    glbBody.traverse((o) => {
+      if (o.isMesh && !o.material?.transparent) {
+        o.castShadow = false;
+        o.receiveShadow = true;
+        let flashMat = o.material;
+        if (o.material && o.material.isMeshStandardMaterial) {
+          flashMat = makeRimFlashMaterial(o.material, 0xff9f45);
+        }
+        refs.origMats.push({ mesh: o, mat: o.material, flashMat });
+      }
+    });
+    return true;
+  } catch (_err) {
+    return false;
+  }
 }

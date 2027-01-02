@@ -139,6 +139,7 @@ loadHeroOrFallback('./assets/models/god.glb').then((loadedHero) => {
   hero = loadedHero;
   godRig.applyHeroModel(loadedHero);
 });
+godRig.loadBlenderWeapons('./assets/models/god_weapons.glb');
 
 // Phase 3/4: Interactive Sacred Lands grass, ambient biome particles, footstep dust, finisher & biome culler
 const REGION_TO_BIOME = {

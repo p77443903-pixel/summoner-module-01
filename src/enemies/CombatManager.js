@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BALANCE_CONFIG } from '../config/balanceConfig.js';
 import { buildEnemyRig } from './EnemyRigFactory.js';
-import { buildBossRig } from './BossRigFactory.js';
+import { buildBossRig, upgradeFinalDemonLordFromGLB } from './BossRigFactory.js';
 import { getTerrainHeight, getBridgeFloorY } from '../world/WorldTerrain.js';
 import { createContactShadowBlob } from '../engine/ProceduralPBRFactory.js';
 import { BossTelegraphPool, clampBossToArenaBounds } from '../engine/BossCinemaAndTelegraphs.js';
@@ -347,6 +347,13 @@ export class CombatManager {
     const spec = BALANCE_CONFIG.bosses[id];
     const mesh = buildBossRig(id, this.materialLib);
     if (id !== 'soulMatriarch' && id !== 'abyssalDragon') alignPivotToFeet(mesh);
+    if (id === 'finalDemonLord') {
+      upgradeFinalDemonLordFromGLB(mesh, './assets/models/final_demon_lord.glb').then((ok) => {
+        if (ok && mesh.userData.refs?.body) {
+          mesh.userData.refs.body.position.y = 0;
+        }
+      });
+    }
     mesh.add(createContactShadowBlob(id === 'abyssalDragon' ? 2.4 : 1.75, 0.56));
     const y = this._groundY(x, z);
     mesh.position.set(x, y, z);

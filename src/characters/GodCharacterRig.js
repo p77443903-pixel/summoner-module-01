@@ -629,6 +629,50 @@ export class GodCharacterRig {
     this.setWeaponMode(this.activeWeapon);
   }
 
+  /**
+   * Asynchronously swap in Blender-sculpted PBR Royal Divine Sword & Dual Pistols
+   * (public/assets/models/god_weapons.glb) with graceful fallback to procedural WeaponForge meshes.
+   */
+  async loadBlenderWeapons(url = './assets/models/god_weapons.glb') {
+    try {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(url);
+      const scene = gltf.scene;
+      scene.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = false;
+          o.receiveShadow = true;
+        }
+      });
+      const glbSword = scene.getObjectByName('GOD_Divine_Sword');
+      const glbPistol = scene.getObjectByName('GOD_Arcane_Pistol');
+      if (glbSword) {
+        this.weapons.sword.parent?.remove(this.weapons.sword);
+        this.weapons.sword = glbSword;
+        this.weapons.sword.userData.isGLB = true;
+      }
+      if (glbPistol) {
+        const makePistol = () => {
+          const p = glbPistol.clone(true);
+          const muzzle = new THREE.Object3D();
+          muzzle.position.set(0.44, 0.092, 0);
+          p.add(muzzle);
+          p.userData.muzzle = muzzle;
+          p.userData.isGLB = true;
+          return p;
+        };
+        this.weapons.pistolR.parent?.remove(this.weapons.pistolR);
+        this.weapons.pistolL.parent?.remove(this.weapons.pistolL);
+        this.weapons.pistolR = makePistol();
+        this.weapons.pistolL = makePistol();
+      }
+      this.setWeaponMode(this.activeWeapon);
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
   getChestCoreWorldPos(out = new THREE.Vector3()) {
     this.sockets.chestCore.getWorldPosition(out);
     return out;

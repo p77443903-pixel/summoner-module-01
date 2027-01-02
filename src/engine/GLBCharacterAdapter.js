@@ -72,6 +72,68 @@ export async function loadHeroOrFallback(url = '/models/god.glb', targetHeight =
       leftHandSocket: findBoneByPatterns(model, ['lefthand', 'hand_l', 'hand.l'])
     };
 
+    // 2b. Discover glTF morph targets for live blinking & combat expressions on god.glb
+    const morphTargets = [];
+    model.traverse((node) => {
+      if (node.isMesh && node.morphTargetDictionary && node.morphTargetInfluences) {
+        morphTargets.push(node);
+      }
+    });
+    const faceController = {
+      expression: 'neutral',
+      hasMorphs: morphTargets.length > 0,
+      _blinkTimer: 2.2 + Math.random() * 2.4,
+      _blinkProg: 0,
+      _blinking: false,
+      _weights: { mouth_open: 0, brow_angry: 0, smile: 0 },
+      setExpression(expr) {
+        this.expression = expr || 'neutral';
+      },
+      _applyMorph(name, val) {
+        for (let i = 0; i < morphTargets.length; i++) {
+          const m = morphTargets[i];
+          const idx = m.morphTargetDictionary[name];
+          if (idx !== undefined) m.morphTargetInfluences[idx] = val;
+        }
+      },
+      update(dt) {
+        if (!this.hasMorphs) return;
+        const cdt = Math.min(Math.max(dt, 0), 0.05);
+        // Natural randomized eye blink (~0.16s full close/open)
+        let blinkVal = 0;
+        if (!this._blinking) {
+          this._blinkTimer -= cdt;
+          if (this._blinkTimer <= 0) {
+            this._blinking = true;
+            this._blinkProg = 0;
+          }
+        } else {
+          this._blinkProg += cdt * 12.0;
+          if (this._blinkProg >= 2.0) {
+            this._blinking = false;
+            this._blinkProg = 0;
+            this._blinkTimer = 2.4 + Math.random() * 3.0;
+          } else {
+            blinkVal = 1.0 - Math.abs(1.0 - this._blinkProg);
+          }
+        }
+        // Expression targets
+        const tMouth = this.expression === 'ultimate' ? 0.85 : this.expression === 'hurt' ? 0.55 : 0.0;
+        const tAngry = (this.expression === 'focus' || this.expression === 'ultimate') ? 0.82 : this.expression === 'hurt' ? 0.45 : 0.0;
+        const tSmile = this.expression === 'victory' ? 0.88 : this.expression === 'neutral' ? 0.18 : 0.0;
+        const k = 1.0 - Math.exp(-10.0 * cdt);
+        this._weights.mouth_open += (tMouth - this._weights.mouth_open) * k;
+        this._weights.brow_angry += (tAngry - this._weights.brow_angry) * k;
+        this._weights.smile += (tSmile - this._weights.smile) * k;
+
+        this._applyMorph('blink_L', blinkVal);
+        this._applyMorph('blink_R', blinkVal);
+        this._applyMorph('mouth_open', this._weights.mouth_open);
+        this._applyMorph('brow_angry', this._weights.brow_angry);
+        this._applyMorph('smile', this._weights.smile);
+      }
+    };
+
     // 3. Setup AnimationMixer + smooth cross-fade controller
     const mixer = new THREE.AnimationMixer(model);
     const actions = new Map();
@@ -104,9 +166,11 @@ export async function loadHeroOrFallback(url = '/models/god.glb', targetHeight =
       root: model,
       bones,
       mixer,
+      faceController,
       playAnimation,
       update(dt) {
         mixer.update(dt);
+        faceController.update(dt);
       }
     };
   } catch (_err) {

@@ -1308,7 +1308,7 @@ export class PBRMaterialLibrary {
         varying vec3 vLeafView;
         varying float vLeafTip;
         void main() {
-          float rim = pow(1.0 - abs(dot(normalize(vLeafNrm), normalize(vLeafView))), 2.2);
+          float rim = pow(max(1.0 - abs(dot(normalize(vLeafNrm), normalize(vLeafView))), 1e-4), 2.2);
           vec3 tealSapphire = mix(vec3(0.06, 0.42, 0.52), vec3(0.18, 0.54, 0.96), vLeafTip);
           csm_Emissive = tealSapphire * (0.14 + rim * 0.42 + vLeafTip * 0.16);
         }
@@ -1422,7 +1422,8 @@ export class PBRMaterialLibrary {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime;
+        precision mediump float;
+        uniform highp float uTime;
         uniform vec3 uDeepColor;
         uniform vec3 uShallowColor;
         uniform vec3 uFoamColor;
@@ -1489,7 +1490,8 @@ export class PBRMaterialLibrary {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime;
+        precision mediump float;
+        uniform highp float uTime;
         uniform vec3 uDeep;
         uniform vec3 uShallow;
         uniform vec3 uGlint;
@@ -1537,7 +1539,8 @@ export class PBRMaterialLibrary {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime;
+        precision mediump float;
+        uniform highp float uTime;
         uniform vec3 uColorA;
         uniform vec3 uColorB;
         uniform vec3 uGold;
@@ -1563,7 +1566,7 @@ export class PBRMaterialLibrary {
 
           float scan = 0.5 + 0.5 * sin(vUv.y * 16.0 - uTime * 3.4);
           float pulse = 0.72 + 0.28 * sin(uTime * 2.2 + vUv.x * 5.0);
-          float fresnel = pow(1.0 - abs(dot(vNormalW, vViewDir)), 2.2);
+          float fresnel = pow(max(1.0 - abs(dot(vNormalW, vViewDir)), 1e-4), 2.2);
           float borderGlow = smoothstep(0.14, 0.0, vUv.x) + smoothstep(0.86, 1.0, vUv.x)
                            + smoothstep(0.14, 0.0, vUv.y) + smoothstep(0.86, 1.0, vUv.y);
 
@@ -1598,7 +1601,8 @@ export class PBRMaterialLibrary {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime;
+        precision mediump float;
+        uniform highp float uTime;
         uniform vec3 uZenith;
         uniform vec3 uMid;
         uniform vec3 uHorizon;
@@ -1628,14 +1632,14 @@ export class PBRMaterialLibrary {
         // Henyey-Greenstein forward scattering phase for natural sun halo
         float hgPhase(float cosTheta, float g) {
           float g2 = g * g;
-          return (1.0 - g2) / max(0.05, pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5)) * 0.0796;
+          return (1.0 - g2) / max(0.05, pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5)) * 0.0796;
         }
 
         void main() {
           vec3 dir = normalize(vDir);
           vec3 sunD = normalize(uSunDir);
           float h = clamp(dir.y, -0.25, 1.0);
-          float sunDot = max(dot(dir, sunD), 0.0);
+          float sunDot = max(dot(dir, sunD), 1e-4);
 
           // Multi-stop atmospheric zenith -> mid -> horizon gradient
           vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.34, h));
@@ -1699,8 +1703,9 @@ export class PBRMaterialLibrary {
         }
       `,
       fragmentShader: /* glsl */ `
+        precision mediump float;
         #include <fog_pars_fragment>
-        uniform float uTime;
+        uniform highp float uTime;
         varying vec2 vP;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {

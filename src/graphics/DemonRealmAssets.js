@@ -232,7 +232,8 @@ export function createDemonVortexPortalShader(timeUniform) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      precision mediump float;
+      uniform highp float uTime;
       varying vec2 vUv;
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
@@ -273,7 +274,7 @@ export function createEclipseHaloShader(timeUniform) {
     `,
     fragmentShader: /* glsl */ `
       precision mediump float;
-      uniform float uTime;
+      uniform highp float uTime;
       varying vec2 vUv;
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
@@ -313,7 +314,8 @@ export function createLavaWaterfallShader(timeUniform) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      precision mediump float;
+      uniform highp float uTime;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -359,7 +361,8 @@ export function createPurpleMistShader(timeUniform) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      precision mediump float;
+      uniform highp float uTime;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {

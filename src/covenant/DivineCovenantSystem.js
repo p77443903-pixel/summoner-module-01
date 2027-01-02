@@ -299,8 +299,9 @@ export class DivineCovenantSystem {
       this._spawnPulseOrb(i, false, this.charMat.emeraldGlow, 'hp');
       a.hp = Math.min(a.maxHp, a.hp + 165);
     });
-    // Reciprocal ally resource return pulse back to Captain!
-    setTimeout(() => this._spawnPulseOrb(1, true, this.mat.sapphireCore, 'return'), 420);
+    // Reciprocal ally resource return pulse back to Captain (delta-driven, no setTimeout leak)
+    if (!this._pendingReturns) this._pendingReturns = [];
+    this._pendingReturns.push({ timer: 0.42, allyIndex: 1, colorMat: this.mat.sapphireCore, kind: 'return' });
   }
 
   shareXP() {
@@ -309,7 +310,8 @@ export class DivineCovenantSystem {
       this._spawnPulseOrb(i, false, this.charMat.goldGlow, 'xp');
       a.xp = Math.min(100, a.xp + 22);
     });
-    setTimeout(() => this._spawnPulseOrb(2, true, this.mat.sapphireCore, 'return'), 420);
+    if (!this._pendingReturns) this._pendingReturns = [];
+    this._pendingReturns.push({ timer: 0.42, allyIndex: 2, colorMat: this.mat.sapphireCore, kind: 'return' });
   }
 
   reinforceLink() {
@@ -323,7 +325,9 @@ export class DivineCovenantSystem {
     });
     // Also spawn a direct ally-to-ally potion/mana exchange orb (Figure 4)
     if (this.allies.length >= 2) {
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 1), this.charMat.emeraldGlow);
+      if (!this._orbGeo) this._orbGeo = new THREE.OctahedronGeometry(0.13, 1);
+      const orb = new THREE.Mesh(this._orbGeo, this.charMat.emeraldGlow);
+      orb.scale.setScalar(0.85);
       this.scene.add(orb);
       this.orbs.push({
         mesh: orb,
@@ -359,6 +363,17 @@ export class DivineCovenantSystem {
     this.tetherUniforms.uTime.value = elapsedSec;
     this.linkFlare = Math.max(0, this.linkFlare - dt * 1.4);
     this.tetherUniforms.uFlare.value = this.linkFlare;
+
+    if (this._pendingReturns && this._pendingReturns.length > 0) {
+      for (let i = this._pendingReturns.length - 1; i >= 0; i--) {
+        const pr = this._pendingReturns[i];
+        pr.timer -= dt;
+        if (pr.timer <= 0) {
+          this._spawnPulseOrb(pr.allyIndex, true, pr.colorMat, pr.kind);
+          this._pendingReturns.splice(i, 1);
+        }
+      }
+    }
 
     const capCore = this.captain.getChestCoreWorldPos(this._capCore);
     const cosY = Math.cos(captainYaw);

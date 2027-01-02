@@ -44,7 +44,8 @@ export class FireField {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime;
+        precision mediump float;
+        uniform highp float uTime;
         varying vec2 vUv;
         varying float vBlue;
         varying float vSeed;
@@ -62,9 +63,13 @@ export class FireField {
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.name = 'BrazierFireField';
     this.mesh.frustumCulled = false;
-    const start = performance.now();
-    this.mesh.onBeforeRender = () => { this.uniforms.uTime.value = (performance.now() - start) * 0.001; };
+    this._time = 0;
     scene.add(this.mesh);
+  }
+
+  update(dt) {
+    this._time += Math.max(0, dt);
+    this.uniforms.uTime.value = this._time;
   }
 
   add(pos, blue = false, scale = 1) {
@@ -113,6 +118,7 @@ export function createRisingBubbles(origins, timeUniform, perVent = 22) {
       }
     `,
     fragmentShader: /* glsl */ `
+      precision mediump float;
       varying float vLife;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;

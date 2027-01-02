@@ -121,15 +121,22 @@ export function createCharacterMaterials() {
   const arcaneCloth = buildLeatherMaps('#1D3566');
   const runnerLeather = buildLeatherMaps('#1A202C');
 
+  const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
   return {
-    skin: new THREE.MeshPhysicalMaterial({
-      map: buildSkinMap(),
-      roughness: 0.56,
-      metalness: 0.0,
-      sheen: 0.25,
-      sheenRoughness: 0.7,
-      sheenColor: new THREE.Color(0xffc8aa),
-    }),
+    skin: isMobile
+      ? new THREE.MeshStandardMaterial({
+          map: buildSkinMap(),
+          roughness: 0.56,
+          metalness: 0.0,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          map: buildSkinMap(),
+          roughness: 0.56,
+          metalness: 0.0,
+          sheen: 0.25,
+          sheenRoughness: 0.7,
+          sheenColor: new THREE.Color(0xffc8aa),
+        }),
     silverHair: new THREE.MeshStandardMaterial({
       ...hair,
       color: 0xeff2f8,

@@ -327,6 +327,7 @@ export class AshenAndDemonBuilder {
     trunk.rotation.z = (seed % 2 === 0 ? 1 : -1) * 0.14;
     trunk.castShadow = true;
     t.add(trunk);
+    this.colliders.push(trunk);
 
     // Spreading gnarled boughs
     for (let b = 0; b < 3; b++) {
@@ -387,6 +388,7 @@ export class AshenAndDemonBuilder {
       spire.position.set(rx, getTerrainHeight(rx, rz) + h * 0.42, rz);
       spire.rotation.y = rx * 0.13;
       this.group.add(spire);
+      this.colliders.push(spire);
     }
 
     // Ruined Gothic stone arches framing the Corrupted Wilds approach
@@ -502,6 +504,7 @@ export class AshenAndDemonBuilder {
     // Pedestal base
     const ped = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), this.demonAssets.basalt);
     ped.position.y = 7; g.add(ped);
+    this.colliders.push(ped);
     // Legs & torso armor
     for (const s of [-1, 1]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(3.8, 12, 4.4), this.demonAssets.basalt);

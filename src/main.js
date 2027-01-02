@@ -454,7 +454,8 @@ const triggerPrimaryAttack = () => {
     pooledParticles.burst('runeSpark', playerPos.x, playerPos.y + 1.25, playerPos.z, res.comboStep === 4 ? 18 : 10);
     const dmg = BALANCE_CONFIG.godCharacter.swordComboDamage[res.comboStep - 1] * forgeBonus;
     checkWardStoneHits(playerPos, 7.5);
-    combatManager.playerAttackHit(playerPos, 4.8, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0);
+    forwardVec.set(Math.sin(playerYaw), 0, Math.cos(playerYaw));
+    combatManager.playerAttackHit(playerPos, 4.8, dmg, 'sword', engine.camera, animCtrl.parryWindowTimer > 0, forwardVec);
   } else if (res?.type === 'pistol') {
     altarPulse = 0.45;
     postureCtrl.triggerPistolRecoil(res.hand || 'right');
@@ -471,7 +472,8 @@ const triggerPrimaryAttack = () => {
     pooledParticles.burst('muzzle', playerPos.x, playerPos.y + 1.35, playerPos.z, 6);
     const dmg = BALANCE_CONFIG.godCharacter.pistolBoltDamage * forgeBonus;
     checkWardStoneHits(playerPos, 36);
-    combatManager.playerAttackHit(playerPos, 32, dmg, 'pistols', engine.camera, false);
+    forwardVec.set(Math.sin(playerYaw), 0, Math.cos(playerYaw));
+    combatManager.playerAttackHit(playerPos, 32, dmg, 'pistols', engine.camera, false, forwardVec);
   } else if (res?.type === 'reload') {
     hud.showToast('CRYSTAL CHAMBER RELOAD');
   }
@@ -572,9 +574,19 @@ function doDodge() {
     hud.showToast('DODGE ROLL');
   }
 }
+function triggerDivinePower() {
+  if (gameEnded || inLobby) return;
+  animCtrl.triggerDivinePower(playerYaw);
+  checkWardStoneHits(playerPos, 14);
+  combatManager.playerAttackHit(playerPos, 11, BALANCE_CONFIG.godCharacter.divinePowerDamage, 'sword', engine.camera, true);
+  covenant.reinforceLink();
+  engine.triggerDivineCovenantGlow(1.25);
+  hud.showToast('DIVINE POWER SHOCKWAVE');
+}
 // pointerdown (not click) so a second finger works while the joystick is held
 document.getElementById('btn-jump')?.addEventListener('pointerdown', (e) => { e.preventDefault(); doJump(); });
 document.getElementById('btn-dash')?.addEventListener('pointerdown', (e) => { e.preventDefault(); doDodge(); });
+document.getElementById('btn-ult')?.addEventListener('pointerdown', (e) => { e.preventDefault(); triggerDivinePower(); });
 
 let activeInteractable = null;
 const forwardVec = new THREE.Vector3();
@@ -597,17 +609,14 @@ window.addEventListener('keydown', (e) => {
     else { animCtrl.triggerSupport(); covenant.shareHP(); engine.triggerDivineCovenantGlow(0.75); }
   } else if (k === 'q' || k === ' ') {
     e.preventDefault();
-    animCtrl.triggerDivinePower(playerYaw);
-    checkWardStoneHits(playerPos, 14);
-    combatManager.playerAttackHit(playerPos, 11, BALANCE_CONFIG.godCharacter.divinePowerDamage, 'sword', engine.camera, true);
-    covenant.reinforceLink();
-    engine.triggerDivineCovenantGlow(1.25);
-    hud.showToast('DIVINE POWER SHOCKWAVE');
+    triggerDivinePower();
   } else if (k === 'v') animCtrl.triggerVictorySalute();
   else if (k === 'tab' || k === '1' || k === '2') {
     e.preventDefault();
     const want = k === '1' ? 'sword' : k === '2' ? 'pistols' : null;
-    if (!want || godRig.activeWeapon !== want) document.getElementById('btn-swap')?.click();
+    if (!want || godRig.activeWeapon !== want) {
+      document.getElementById('btn-swap')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    }
   }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));

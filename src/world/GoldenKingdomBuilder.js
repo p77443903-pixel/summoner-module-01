@@ -307,6 +307,7 @@ export class GoldenKingdomBuilder {
 
     const plinth = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.16, r * 1.26, 4.2, 16), this.mat.templeStone);
     plinth.position.y = 2.1; plinth.castShadow = true; plinth.receiveShadow = true; g.add(plinth);
+    this.colliders.push(plinth);
 
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r, h, 16), this.mat.ivoryMarble);
     shaft.position.y = h * 0.5; shaft.castShadow = true; shaft.receiveShadow = true; g.add(shaft);
@@ -857,6 +858,7 @@ export class GoldenKingdomBuilder {
       wing.position.set(s * 22, keepElevation + 9.5, -53);
       wing.castShadow = true; wing.receiveShadow = true;
       dais.add(wing);
+      this.colliders.push(wing);
       const wingRoof = new THREE.Mesh(
         new THREE.ConeGeometry(11.4, 8.2, 4).rotateY(Math.PI / 4).scale(1.18, 1.0, 0.92),
         this.palaceAssets.sapphireRoof
@@ -982,9 +984,10 @@ export class GoldenKingdomBuilder {
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
       throne.add(mesh);
+      return mesh;
     };
-    part(3.0, 1.2, 2.0, 0, 0.6, 0);
-    part(3.0, 3.6, 0.45, 0, 3.0, -0.8);
+    this.colliders.push(part(3.0, 1.2, 2.0, 0, 0.6, 0));
+    this.colliders.push(part(3.0, 3.6, 0.45, 0, 3.0, -0.8));
     for (const s of [-1, 1]) {
       part(0.45, 0.8, 2.0, s * 1.45, 1.6, 0);
       part(0.36, 5.4, 0.36, s * 1.6, 2.7, -0.8, this.mat.burnishedGold);

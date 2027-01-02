@@ -27,7 +27,6 @@ export class RaycastCamera {
     this.controls.minPolarAngle = Math.PI * 0.5 - cfg.maxPitch;
     this.controls.maxPolarAngle = Math.PI * 0.5 - cfg.minPitch;
     this.controls.truckSpeed = 0; // Lock pure third-person RPG orbit
-    this.controls.colliderMeshes = colliders;
 
     this.target = new THREE.Vector3(0, 0, 0);
     this.groundHeightSampler = null;
@@ -65,7 +64,6 @@ export class RaycastCamera {
     this.collisionWorld = collisionWorld;
     const targets = collisionWorld ? collisionWorld.getRayTargets() : this.colliders;
     this.colliders = targets;
-    this.controls.colliderMeshes = targets;
   }
 
   setGroundHeightSampler(fn) {
@@ -74,7 +72,6 @@ export class RaycastCamera {
 
   setColliders(meshes) {
     this.colliders = meshes;
-    this.controls.colliderMeshes = meshes;
   }
 
   setTarget(positionVector) {

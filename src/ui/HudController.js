@@ -154,7 +154,8 @@ export class HudController {
       this.callbacks.onAttack?.(this.activeWeapon);
     });
 
-    document.getElementById('btn-swap')?.addEventListener('click', () => {
+    document.getElementById('btn-swap')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
       pulse('btn-swap');
       this.activeWeapon = this.activeWeapon === 'sword' ? 'pistols' : 'sword';
       if (this.activeWeapon === 'sword') {
@@ -177,7 +178,8 @@ export class HudController {
       this.callbacks.onDefence?.();
     });
 
-    document.getElementById('btn-sup')?.addEventListener('click', () => {
+    document.getElementById('btn-sup')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
       pulse('btn-sup');
       this.hp = Math.min(this.maxHp, this.hp + 140);
       this._syncBars();

@@ -406,8 +406,10 @@ export class DemonFortressInterior {
     throneGroup.position.set(259, this.floorY, 0);
     const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.8, 1.35, 8), this._basalt);
     dais.position.y = 0.68; throneGroup.add(dais);
+    this.colliders.push(dais);
     const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7.6, 4.4), this._veinedBasalt);
     back.position.set(1.2, 4.2, 0); throneGroup.add(back);
+    this.colliders.push(back);
     const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3.8, 5), this._basalt);
     hornL.position.set(1.2, 8.6, -1.9); hornL.rotation.x = -0.35; throneGroup.add(hornL);
     const hornR = hornL.clone(); hornR.position.z = 1.9; hornR.rotation.x = 0.35; throneGroup.add(hornR);

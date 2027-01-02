@@ -358,7 +358,8 @@ export function createCyanFountainShader(timeUniform, isPlume = true) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      precision mediump float;
+      uniform highp float uTime;
       uniform float uIsPlume;
       varying vec2 vUv;
       varying vec3 vNormal;
@@ -383,7 +384,7 @@ export function createCyanFountainShader(timeUniform, isPlume = true) {
 
         // Bright core tapering softly toward top & rim
         float edgeFade = uIsPlume > 0.5
-          ? pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.65)
+          ? pow(max(abs(dot(normalize(vNormal), normalize(vViewDir))), 1e-4), 0.65)
           : 0.72;
         float topFade = smoothstep(1.0, 0.72, vUv.y);
         float botFade = smoothstep(0.0, 0.14, vUv.y);
@@ -415,7 +416,8 @@ export function createAquaBasinMaterial(timeUniform) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      precision mediump float;
+      uniform highp float uTime;
       varying vec2 vUv;
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
@@ -450,7 +452,8 @@ export function createCliffWaterfallShader(timeUniform) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
+      precision mediump float;
+      uniform highp float uTime;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {

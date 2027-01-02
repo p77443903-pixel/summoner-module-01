@@ -468,6 +468,7 @@ export class QuarksVFXSystem {
         }
       }
     }
+    this.fireField?.update(dt);
     this.batchRenderer.update(dt);
   }
 }

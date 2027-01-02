@@ -376,14 +376,25 @@ export class CombatManager {
     this._spawnBoss('finalDemonLord', 454, 0);  // Zone 6: Throne Hall (LOCKED Win Condition!)
   }
 
-  playerAttackHit(origin, range, baseDmg, weaponMode, camera, isParryCounter = false) {
+  playerAttackHit(origin, range, baseDmg, weaponMode, camera, isParryCounter = false, facingDir = null) {
     let hitCount = 0;
+    const fx = facingDir ? facingDir.x : 0;
+    const fz = facingDir ? facingDir.z : 0;
+    const checkCone = !!facingDir && !isParryCounter;
+    const minDot = weaponMode === 'pistols' ? 0.25 : 0.0;
+    const cw = this._collisionWorld || null;
 
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (!e.alive || e.dying) continue;
       const dist = origin.distanceTo(e.pos);
       if (dist > range + 1.2) continue;
+      if (checkCone && dist > (weaponMode === 'sword' ? 2.4 : 3.2)) {
+        const inv = 1 / Math.max(0.001, Math.hypot(e.pos.x - origin.x, e.pos.z - origin.z));
+        const dot = (e.pos.x - origin.x) * inv * fx + (e.pos.z - origin.z) * inv * fz;
+        if (dot < minDot) continue;
+      }
+      if (cw && dist > 2.2 && !this._hasLineOfSight(origin, e.pos, cw)) continue;
 
       let dmg = baseDmg;
       if (weaponMode === 'pistols' && (e.typeId === 'demon_flyer' || e.typeId === 'soul_watcher' || e.typeId === 'demon_mage')) dmg *= 1.65;
@@ -422,7 +433,14 @@ export class CombatManager {
     for (let i = 0; i < this.bosses.length; i++) {
       const b = this.bosses[i];
       if (!b.alive || b.dying) continue;
-      if (origin.distanceTo(b.pos) > range + 3.4) continue;
+      const bDist = origin.distanceTo(b.pos);
+      if (bDist > range + 3.4) continue;
+      if (checkCone && bDist > (weaponMode === 'sword' ? 4.2 : 5.0)) {
+        const inv = 1 / Math.max(0.001, Math.hypot(b.pos.x - origin.x, b.pos.z - origin.z));
+        const dot = (b.pos.x - origin.x) * inv * fx + (b.pos.z - origin.z) * inv * fz;
+        if (dot < minDot) continue;
+      }
+      if (cw && bDist > 4.2 && !this._hasLineOfSight(origin, b.pos, cw)) continue;
 
       let dmg = baseDmg;
       if (weaponMode === 'pistols' && b.id === 'abyssalDragon') dmg *= 1.45;
@@ -662,6 +680,7 @@ export class CombatManager {
   }
 
   update(dt, elapsedSec, playerPos, isGuarding, isParrying, camera, collisionWorld = null) {
+    this._collisionWorld = collisionWorld;
     this.telegraphRings.update(dt);
     // 1. Tick pooled telegraph ground decals (circle / cone / line)
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
@@ -679,7 +698,7 @@ export class CombatManager {
       }
     }
 
-    // 2. Tick pooled enemy/boss projectiles
+    // 2. Tick pooled enemy/boss projectiles (with wall ray-segment blocking)
     for (let i = 0; i < this.projectiles.length; i++) {
       const pr = this.projectiles[i];
       if (!pr.active) continue;
@@ -689,6 +708,17 @@ export class CombatManager {
         this._dir.y += 1.0;
         const spd = pr.vel.length();
         pr.vel.lerp(this._dir.normalize().multiplyScalar(spd), Math.min(1, dt * 2.2));
+      }
+      const stepDist = pr.vel.length() * dt;
+      if (collisionWorld && stepDist > 0.01) {
+        this._losOrigin.copy(pr.pos);
+        this._losDir.copy(pr.vel).divideScalar(Math.max(0.001, pr.vel.length()));
+        const wallHit = collisionWorld.raycastFirstHitDistance(this._losOrigin, this._losDir, stepDist + 0.25);
+        if (wallHit > 0 && wallHit <= stepDist + 0.25) {
+          this.callbacks.onImpactSparks?.(pr.pos, 6);
+          pr.active = false; pr.mesh.visible = false;
+          continue;
+        }
       }
       pr.pos.addScaledVector(pr.vel, dt);
       pr.mesh.position.copy(pr.pos);
@@ -767,10 +797,14 @@ export class CombatManager {
           e.aiState = 'chase';
           e.attackCd = 0.7;
         } else {
-          // Subtle patrol breathing/sway around home
+          // Subtle patrol breathing/sway around home (grounded & wall-collided)
           const pAng = elapsedSec * 0.6 + i * 1.7;
           e.pos.x = e.home.x + Math.cos(pAng) * 2.0;
           e.pos.z = e.home.z + Math.sin(pAng) * 2.0;
+          if (e.typeId !== 'demon_flyer' && e.typeId !== 'soul_watcher') {
+            e.pos.y = this._groundY(e.pos.x, e.pos.z);
+          }
+          if (collisionWorld) collisionWorld.resolveCapsuleXZ(e.pos, 0.48, 1.85);
           e.mesh.position.copy(e.pos);
           continue;
         }
@@ -788,14 +822,20 @@ export class CombatManager {
         this._spawnEnemy('abyss_knight', e.pos.x + 2, e.pos.z - 2);
       }
 
-      // Shadow Stalker stealth blink
+      // Shadow Stalker stealth blink (destination-grounded & LOS-checked)
       if (e.typeId === 'shadow_stalker' && dist < 16 && e.aiState === 'chase') {
         e.blinkCd -= dt;
         if (e.blinkCd <= 0) {
           e.blinkCd = 5.8;
-          e.pos.set(playerPos.x - Math.sin(yaw) * 2.5, this._groundY(playerPos.x, playerPos.z), playerPos.z - Math.cos(yaw) * 2.5);
-          if (collisionWorld) collisionWorld.resolveCapsuleXZ(e.pos, 0.5, 1.8);
-          this.vfx.spawnShockwaveRing(e.pos, 0xa855f7, 2.2);
+          const bx = playerPos.x - Math.sin(yaw) * 2.5;
+          const bz = playerPos.z - Math.cos(yaw) * 2.5;
+          const by = this._groundY(bx, bz);
+          this._dir.set(bx, by, bz);
+          if (this._hasLineOfSight(e.pos, this._dir, collisionWorld)) {
+            e.pos.set(bx, by, bz);
+            if (collisionWorld) collisionWorld.resolveCapsuleXZ(e.pos, 0.5, 1.8);
+            this.vfx.spawnShockwaveRing(e.pos, 0xa855f7, 2.2);
+          }
         }
       }
 

@@ -270,13 +270,17 @@ export class SacredLandsBuilder {
       temple.add(tier);
     }
 
-    // Grand East-facing wide marble staircase + carved balusters
+    // Grand East-facing wide marble staircase + carved balusters (matched to getElevatedFloorY)
     for (let i = 0; i < 12; i++) {
+      const lx = 20.2 + i * 1.25;
+      const wx = tx + lx;
+      const baseH = getTerrainHeight(wx, tz);
+      const topY = this.getElevatedFloorY(wx, tz, baseH);
       const step = new THREE.Mesh(
-        new THREE.BoxGeometry(1.4, 0.45, 11.8 + i * 0.35),
+        new THREE.BoxGeometry(1.45, 0.55, 11.8 + i * 0.35),
         i % 2 === 0 ? this.mat.ivoryMarble : this.mat.templeStone
       );
-      step.position.set(20.2 + i * 1.25, 2.0 - i * 0.34, 0);
+      step.position.set(lx, (topY - ty) - 0.275, 0);
       step.receiveShadow = true;
       temple.add(step);
     }
@@ -286,6 +290,7 @@ export class SacredLandsBuilder {
       rail.rotation.z = -0.25;
       rail.castShadow = true;
       temple.add(rail);
+      this.colliders.push(rail);
       this._buildSapphireBrazier(tx + 33.8, getTerrainHeight(tx + 33.8, tz + s * 6.8), tz + s * 6.8, true);
       this._buildSapphireBrazier(tx + 19.8, ty + 2.1, tz + s * 6.4, true);
     }
